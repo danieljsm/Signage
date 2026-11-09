@@ -1,0 +1,301 @@
+import hmac
+import json
+import os
+import re
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("SIGNAGE_DATA_DIR", BASE_DIR / "instance"))
+MEDIA_DIR = DATA_DIR / "media"
+STATE_FILE = DATA_DIR / "state.json"
+ADMIN_USER = os.environ.get("SIGNAGE_ADMIN_USER", "admin")
+ADMIN_PASSWORD = os.environ.get("SIGNAGE_ADMIN_PASSWORD", "")
+SECRET_KEY = os.environ.get("SIGNAGE_SECRET_KEY") or secrets.token_hex(32)
+ALLOWED_FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+
+app = Flask(__name__)
+app.secret_key = SECRET_KEY
+app.config.update(
+    MAX_CONTENT_LENGTH=25 * 1024 * 1024,
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def load_state():
+    if not STATE_FILE.exists():
+        return {"media": [], "schedules": []}
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Unable to read signage data at {STATE_FILE}") from error
+    if not isinstance(state.get("media"), list) or not isinstance(state.get("schedules"), list):
+        raise RuntimeError(f"Invalid signage data at {STATE_FILE}")
+    return state
+
+
+def save_state(state):
+    temporary_file = STATE_FILE.with_suffix(".tmp")
+    temporary_file.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    os.replace(temporary_file, STATE_FILE)
+
+
+def admin_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        if not ADMIN_PASSWORD:
+            return jsonify(error="Set SIGNAGE_ADMIN_PASSWORD on the server before managing signage."), 503
+        if not session.get("authenticated"):
+            if request.path.startswith("/api/"):
+                return jsonify(error="Sign in to manage this display."), 401
+            return redirect(url_for("login"))
+        return handler(*args, **kwargs)
+
+    return wrapped
+
+
+def csrf_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        expected = session.get("csrf_token", "")
+        supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(expected, supplied):
+            return jsonify(error="Your session expired. Refresh the page and try again."), 403
+        return handler(*args, **kwargs)
+
+    return wrapped
+
+
+def new_csrf_token():
+    token = secrets.token_urlsafe(32)
+    session["csrf_token"] = token
+    return token
+
+
+def parse_time(value):
+    if not isinstance(value, str):
+        raise ValueError("A start and end time are required.")
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("Use valid local date and time values.") from error
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return parsed.astimezone(timezone.utc)
+
+
+def schedule_times(schedule):
+    return parse_time(schedule["start_at"]), parse_time(schedule["end_at"])
+
+
+@app.get("/")
+@admin_required
+def admin_page():
+    csrf_token = session.get("csrf_token") or new_csrf_token()
+    return render_template("admin.html", csrf_token=csrf_token)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("authenticated"):
+        return redirect(url_for("admin_page"))
+    if not ADMIN_PASSWORD:
+        return "Set SIGNAGE_ADMIN_PASSWORD on the server before signing in.", 503
+    if request.method == "POST":
+        expected = session.get("csrf_token", "")
+        supplied = request.form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(expected, supplied):
+            return render_template("login.html", csrf_token=new_csrf_token(), error="Your sign-in page expired. Please try again."), 400
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        if hmac.compare_digest(username, ADMIN_USER) and hmac.compare_digest(password, ADMIN_PASSWORD):
+            session.clear()
+            session.permanent = True
+            new_csrf_token()
+            session["authenticated"] = True
+            return redirect(url_for("admin_page"))
+        return render_template("login.html", csrf_token=new_csrf_token(), error="That username or password didn't match."), 401
+    return render_template("login.html", csrf_token=new_csrf_token(), error=None)
+
+
+@app.post("/logout")
+@admin_required
+@csrf_required
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.get("/display")
+def display_page():
+    return render_template("display.html")
+
+
+@app.get("/api/state")
+@admin_required
+def api_state():
+    state = load_state()
+    state["csrf_token"] = session.get("csrf_token") or new_csrf_token()
+    return jsonify(state)
+
+
+@app.post("/api/player/hdmi-2")
+@admin_required
+@csrf_required
+def start_player_hdmi_2():
+    agent_request = Request("http://127.0.0.1:8091/start/hdmi-2", data=b"", method="POST")
+    try:
+        with urlopen(agent_request, timeout=3) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except (URLError, TimeoutError, OSError):
+        return jsonify(error="The Ubuntu desktop player controller is not running. Sign in to the signage desktop first."), 503
+    if not result.get("ok"):
+        return jsonify(error=result.get("message", "Could not start the display on HDMI 2.")), 503
+    return jsonify(message=result["message"])
+
+
+@app.get("/api/now")
+def api_now():
+    state = load_state()
+    now = datetime.now(timezone.utc)
+    active = []
+    for schedule in state["schedules"]:
+        try:
+            start_at, end_at = schedule_times(schedule)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if start_at <= now < end_at:
+            active.append(schedule)
+    active.sort(key=lambda schedule: schedule["start_at"], reverse=True)
+    selected = active[0] if active else None
+    media_by_id = {item["id"]: item for item in state["media"]}
+    item = media_by_id.get(selected["media_id"]) if selected else None
+    return jsonify({"media": item, "checked_at": now.isoformat(timespec="seconds")})
+
+
+@app.get("/media/<path:filename>")
+def media_file(filename):
+    if not re.fullmatch(r"[a-f0-9-]+\.(jpg|png|webp)", filename):
+        abort(404)
+    return send_from_directory(MEDIA_DIR, filename, conditional=True, max_age=3600)
+
+
+@app.post("/api/media")
+@admin_required
+@csrf_required
+def upload_media():
+    uploaded_file = request.files.get("image")
+    if uploaded_file is None or not uploaded_file.filename:
+        return jsonify(error="Choose an image to upload."), 400
+    try:
+        image = Image.open(uploaded_file.stream)
+        image_format = image.format
+        image = ImageOps.exif_transpose(image)
+        if image.size != (1920, 1080):
+            return jsonify(error="Images must be exactly 1920 x 1080 pixels."), 400
+        if image_format not in ALLOWED_FORMATS:
+            return jsonify(error="Use a JPEG, PNG, or WebP image."), 400
+        image.load()
+        if image_format == "JPEG" and image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+        filename = f"{uuid.uuid4()}{ALLOWED_FORMATS[image_format]}"
+        image.save(MEDIA_DIR / filename, format=image_format)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        return jsonify(error="That file could not be read as a valid image."), 400
+
+    item = {
+        "id": str(uuid.uuid4()),
+        "filename": filename,
+        "name": Path(uploaded_file.filename).name[:120],
+        "uploaded_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    state = load_state()
+    state["media"].append(item)
+    save_state(state)
+    return jsonify(item), 201
+
+
+@app.post("/api/schedules")
+@admin_required
+@csrf_required
+def create_schedule():
+    payload = request.get_json(silent=True) or {}
+    state = load_state()
+    media_id = payload.get("media_id")
+    if not any(item["id"] == media_id for item in state["media"]):
+        return jsonify(error="Choose an uploaded image."), 400
+    try:
+        start_at = parse_time(payload.get("start_at"))
+        end_at = parse_time(payload.get("end_at"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    if end_at <= start_at:
+        return jsonify(error="The end time must be after the start time."), 400
+    for existing in state["schedules"]:
+        try:
+            existing_start, existing_end = schedule_times(existing)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if start_at < existing_end and existing_start < end_at:
+            return jsonify(error="That time overlaps another scheduled image."), 409
+
+    schedule = {
+        "id": str(uuid.uuid4()),
+        "media_id": media_id,
+        "start_at": start_at.isoformat(timespec="minutes"),
+        "end_at": end_at.isoformat(timespec="minutes"),
+    }
+    state["schedules"].append(schedule)
+    save_state(state)
+    return jsonify(schedule), 201
+
+
+@app.delete("/api/schedules/<schedule_id>")
+@admin_required
+@csrf_required
+def delete_schedule(schedule_id):
+    state = load_state()
+    updated = [item for item in state["schedules"] if item["id"] != schedule_id]
+    if len(updated) == len(state["schedules"]):
+        return jsonify(error="Schedule not found."), 404
+    state["schedules"] = updated
+    save_state(state)
+    return "", 204
+
+
+@app.delete("/api/media/<media_id>")
+@admin_required
+@csrf_required
+def delete_media(media_id):
+    state = load_state()
+    if any(item["media_id"] == media_id for item in state["schedules"]):
+        return jsonify(error="Remove this image's schedules before deleting it."), 409
+    item = next((item for item in state["media"] if item["id"] == media_id), None)
+    if item is None:
+        return jsonify(error="Image not found."), 404
+    state["media"].remove(item)
+    save_state(state)
+    (MEDIA_DIR / item["filename"]).unlink(missing_ok=True)
+    return "", 204
+
+
+@app.errorhandler(413)
+def upload_too_large(_error):
+    return jsonify(error="Images must be smaller than 25 MB."), 413
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "8080")))

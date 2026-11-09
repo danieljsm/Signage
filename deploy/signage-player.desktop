@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Signage Player
+Comment=Start the fullscreen signage player on HDMI port 2
+Exec=/usr/bin/python3 /opt/signage/deploy/player_agent.py
+X-GNOME-Autostart-enabled=true
