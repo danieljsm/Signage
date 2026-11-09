@@ -12,16 +12,20 @@ from urllib.request import Request, urlopen
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from PIL import Image, ImageOps, UnidentifiedImageError
+from werkzeug.security import check_password_hash, generate_password_hash
 
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("SIGNAGE_DATA_DIR", BASE_DIR / "instance"))
 MEDIA_DIR = DATA_DIR / "media"
 STATE_FILE = DATA_DIR / "state.json"
-ADMIN_USER = os.environ.get("SIGNAGE_ADMIN_USER", "admin")
-ADMIN_PASSWORD = os.environ.get("SIGNAGE_ADMIN_PASSWORD", "")
+USERS_FILE = DATA_DIR / "users.json"
+DEFAULT_ADMIN_USER = os.environ.get("SIGNAGE_ADMIN_USER", "admin")
+DEFAULT_ADMIN_PASSWORD = os.environ.get("SIGNAGE_ADMIN_PASSWORD", "signage_admin")
 SECRET_KEY = os.environ.get("SIGNAGE_SECRET_KEY") or secrets.token_hex(32)
 ALLOWED_FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
+MIN_PASSWORD_LENGTH = 12
 
 app = Flask(__name__)
 app.secret_key = SECRET_KEY
@@ -53,15 +57,78 @@ def save_state(state):
     os.replace(temporary_file, STATE_FILE)
 
 
+def save_users(users):
+    temporary_file = USERS_FILE.with_suffix(".tmp")
+    temporary_file.write_text(json.dumps(users, indent=2), encoding="utf-8")
+    os.replace(temporary_file, USERS_FILE)
+
+
+def load_users():
+    if not USERS_FILE.exists():
+        users = [{
+            "id": str(uuid.uuid4()),
+            "username": DEFAULT_ADMIN_USER,
+            "password_hash": generate_password_hash(DEFAULT_ADMIN_PASSWORD),
+            "role": "admin",
+            "must_change_password": True,
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }]
+        save_users(users)
+        return users
+    try:
+        users = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Unable to read signage users at {USERS_FILE}") from error
+    if not isinstance(users, list) or not all(isinstance(user, dict) for user in users):
+        raise RuntimeError(f"Invalid signage users at {USERS_FILE}")
+    return users
+
+
+def get_session_user():
+    user_id = session.get("user_id")
+    return next((user for user in load_users() if user.get("id") == user_id and user.get("active", True)), None)
+
+
+def public_user(user):
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+        "created_at": user["created_at"],
+        "must_change_password": user.get("must_change_password", False),
+    }
+
+
+def validate_password(password):
+    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
+        return f"Passwords must be at least {MIN_PASSWORD_LENGTH} characters."
+    return None
+
+
 def admin_required(handler):
     @wraps(handler)
     def wrapped(*args, **kwargs):
-        if not ADMIN_PASSWORD:
-            return jsonify(error="Set SIGNAGE_ADMIN_PASSWORD on the server before managing signage."), 503
-        if not session.get("authenticated"):
+        user = get_session_user() if session.get("user_id") else None
+        if user is None:
             if request.path.startswith("/api/"):
                 return jsonify(error="Sign in to manage this display."), 401
+            session.clear()
             return redirect(url_for("login"))
+        if user.get("must_change_password") and request.endpoint not in {"change_password", "logout"}:
+            if request.path.startswith("/api/"):
+                return jsonify(error="Change the default password before using the signage manager."), 403
+            return redirect(url_for("change_password"))
+        return handler(*args, **kwargs)
+
+    return wrapped
+
+
+def admin_role_required(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        user = get_session_user()
+        if user is None or user.get("role") != "admin":
+            return jsonify(error="Only administrators can manage users."), 403
         return handler(*args, **kwargs)
 
     return wrapped
@@ -104,16 +171,16 @@ def schedule_times(schedule):
 @app.get("/")
 @admin_required
 def admin_page():
+    user = get_session_user()
     csrf_token = session.get("csrf_token") or new_csrf_token()
-    return render_template("admin.html", csrf_token=csrf_token)
+    return render_template("admin.html", csrf_token=csrf_token, current_user=public_user(user))
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
-    if session.get("authenticated"):
-        return redirect(url_for("admin_page"))
-    if not ADMIN_PASSWORD:
-        return "Set SIGNAGE_ADMIN_PASSWORD on the server before signing in.", 503
+    user = get_session_user() if session.get("user_id") else None
+    if user:
+        return redirect(url_for("change_password" if user.get("must_change_password") else "admin_page"))
     if request.method == "POST":
         expected = session.get("csrf_token", "")
         supplied = request.form.get("csrf_token", "")
@@ -121,14 +188,55 @@ def login():
             return render_template("login.html", csrf_token=new_csrf_token(), error="Your sign-in page expired. Please try again."), 400
         username = request.form.get("username", "")
         password = request.form.get("password", "")
-        if hmac.compare_digest(username, ADMIN_USER) and hmac.compare_digest(password, ADMIN_PASSWORD):
+        user = next((item for item in load_users() if item["username"].casefold() == username.casefold()), None)
+        if user and user.get("active", True) and check_password_hash(user["password_hash"], password):
             session.clear()
             session.permanent = True
             new_csrf_token()
-            session["authenticated"] = True
-            return redirect(url_for("admin_page"))
+            session["user_id"] = user["id"]
+            return redirect(url_for("change_password" if user.get("must_change_password") else "admin_page"))
         return render_template("login.html", csrf_token=new_csrf_token(), error="That username or password didn't match."), 401
     return render_template("login.html", csrf_token=new_csrf_token(), error=None)
+
+
+@app.route("/change-password", methods=["GET", "POST"])
+@admin_required
+def change_password():
+    user = get_session_user()
+    if request.method == "POST":
+        expected = session.get("csrf_token", "")
+        supplied = request.form.get("csrf_token", "")
+        if not expected or not hmac.compare_digest(expected, supplied):
+            return render_template("change_password.html", csrf_token=new_csrf_token(), error="Your page expired. Please try again.", forced=user.get("must_change_password", False)), 400
+        current_password = request.form.get("current_password", "")
+        new_password = request.form.get("new_password", "")
+        confirmation = request.form.get("confirmation", "")
+        if not check_password_hash(user["password_hash"], current_password):
+            error = "The current password is incorrect."
+        elif (error := validate_password(new_password)):
+            pass
+        elif new_password != confirmation:
+            error = "The new passwords do not match."
+        elif check_password_hash(user["password_hash"], new_password):
+            error = "Choose a password different from your current one."
+        else:
+            users = load_users()
+            user_index = next(index for index, item in enumerate(users) if item["id"] == user["id"])
+            users[user_index]["password_hash"] = generate_password_hash(new_password)
+            users[user_index]["must_change_password"] = False
+            save_users(users)
+            session.clear()
+            session.permanent = True
+            new_csrf_token()
+            session["user_id"] = user["id"]
+            return redirect(url_for("admin_page"))
+        return render_template("change_password.html", csrf_token=new_csrf_token(), error=error, forced=user.get("must_change_password", False)), 400
+    return render_template(
+        "change_password.html",
+        csrf_token=session.get("csrf_token") or new_csrf_token(),
+        error=None,
+        forced=user.get("must_change_password", False),
+    )
 
 
 @app.post("/logout")
@@ -149,7 +257,87 @@ def display_page():
 def api_state():
     state = load_state()
     state["csrf_token"] = session.get("csrf_token") or new_csrf_token()
+    user = get_session_user()
+    state["current_user"] = public_user(user)
+    if user["role"] == "admin":
+        state["users"] = [public_user(item) for item in load_users()]
     return jsonify(state)
+
+
+@app.post("/api/users")
+@admin_required
+@admin_role_required
+@csrf_required
+def create_user():
+    payload = request.get_json(silent=True) or {}
+    username = payload.get("username", "")
+    password = payload.get("password", "")
+    role = payload.get("role", "manager")
+    if not isinstance(username, str) or not USERNAME_PATTERN.fullmatch(username.strip()):
+        return jsonify(error="Use 3 to 32 letters, numbers, dots, underscores, or hyphens for usernames."), 400
+    username = username.strip()
+    if not isinstance(role, str) or role not in {"admin", "manager"}:
+        return jsonify(error="Choose the admin or manager role."), 400
+    if (error := validate_password(password)):
+        return jsonify(error=error), 400
+    users = load_users()
+    if any(item["username"].casefold() == username.casefold() for item in users):
+        return jsonify(error="That username is already in use."), 409
+    user = {
+        "id": str(uuid.uuid4()),
+        "username": username,
+        "password_hash": generate_password_hash(password),
+        "role": role,
+        "must_change_password": True,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    users.append(user)
+    save_users(users)
+    return jsonify(public_user(user)), 201
+
+
+@app.delete("/api/users/<user_id>")
+@admin_required
+@admin_role_required
+@csrf_required
+def delete_user(user_id):
+    current_user = get_session_user()
+    if user_id == current_user["id"]:
+        return jsonify(error="You cannot delete the account you are signed in with."), 409
+    users = load_users()
+    user = next((item for item in users if item["id"] == user_id), None)
+    if user is None:
+        return jsonify(error="User not found."), 404
+    if user["role"] == "admin" and sum(item["role"] == "admin" for item in users) <= 1:
+        return jsonify(error="You cannot delete the last administrator."), 409
+    users.remove(user)
+    save_users(users)
+    return "", 204
+
+
+@app.post("/api/account/password")
+@admin_required
+@csrf_required
+def update_account_password():
+    payload = request.get_json(silent=True) or {}
+    user = get_session_user()
+    current_password = payload.get("current_password", "")
+    new_password = payload.get("new_password", "")
+    if not check_password_hash(user["password_hash"], current_password):
+        return jsonify(error="The current password is incorrect."), 400
+    if (error := validate_password(new_password)):
+        return jsonify(error=error), 400
+    if check_password_hash(user["password_hash"], new_password):
+        return jsonify(error="Choose a password different from your current one."), 400
+    users = load_users()
+    user_index = next(index for index, item in enumerate(users) if item["id"] == user["id"])
+    users[user_index]["password_hash"] = generate_password_hash(new_password)
+    save_users(users)
+    session.clear()
+    session.permanent = True
+    new_csrf_token()
+    session["user_id"] = user["id"]
+    return jsonify(message="Password updated.")
 
 
 @app.post("/api/player/display-2")

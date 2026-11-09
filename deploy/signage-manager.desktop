@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FRAME/WORK Signage
+Comment=Manage the local signage display
+Exec=/opt/signage/venv/bin/python /opt/signage/desktop_app.py
+Path=/opt/signage
+Terminal=false
+Categories=Utility;Graphics;

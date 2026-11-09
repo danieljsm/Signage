@@ -4,6 +4,9 @@ const mediaSelect = document.querySelector("#schedule-media");
 const uploadInput = document.querySelector("#image-input");
 const toast = document.querySelector("#toast");
 const startPlayerButton = document.querySelector("#start-player");
+const userSection = document.querySelector("#users-section");
+const userList = document.querySelector("#user-list");
+const userForm = document.querySelector("#user-form");
 let toastTimer;
 let csrfToken = "";
 
@@ -92,6 +95,19 @@ function renderNow(media, schedules) {
     : "Your display is waiting for its next image.";
 }
 
+function renderUsers(users, currentUser) {
+  const isAdmin = Array.isArray(users);
+  userSection.hidden = !isAdmin;
+  document.querySelector("#users-nav").hidden = !isAdmin;
+  if (!isAdmin) return;
+  userList.innerHTML = users.map((user) => `<article class="user-row">
+    <div class="user-avatar" aria-hidden="true">${escapeHtml(user.username.slice(0, 1).toUpperCase())}</div>
+    <div class="user-identity"><span>${escapeHtml(user.username)}${user.id === currentUser.id ? " (you)" : ""}</span><small>${user.must_change_password ? "Password change required at next sign-in" : "Active account"}</small></div>
+    <span class="role-badge ${user.role === "admin" ? "role-admin" : ""}">${user.role === "admin" ? "ADMIN" : "MANAGER"}</span>
+    <button class="icon-action user-delete" type="button" data-delete-user="${escapeHtml(user.id)}" aria-label="Delete ${escapeHtml(user.username)}" title="Delete user" ${user.id === currentUser.id ? "disabled" : ""}>×</button>
+  </article>`).join("");
+}
+
 async function refresh() {
   try {
     const state = await api("/api/state");
@@ -100,6 +116,7 @@ async function refresh() {
     renderMedia(state.media, state.schedules);
     renderSchedules(state.schedules, state.media);
     renderNow(state.media, state.schedules);
+    renderUsers(state.users, state.current_user);
   } catch (error) {
     if (error.status === 401) {
       window.location.assign("/login");
@@ -162,9 +179,30 @@ document.querySelector("#schedule-form").addEventListener("submit", async (event
   }
 });
 
+userForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await api("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.querySelector("#new-username").value,
+        password: document.querySelector("#new-user-password").value,
+        role: document.querySelector("#new-user-role").value,
+      }),
+    });
+    event.target.reset();
+    await refresh();
+    showToast("User added. They will be asked to change the temporary password at first sign-in.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
 document.addEventListener("click", async (event) => {
   const mediaButton = event.target.closest("[data-delete-media]");
   const scheduleButton = event.target.closest("[data-delete-schedule]");
+  const userButton = event.target.closest("[data-delete-user]");
   try {
     if (mediaButton && !mediaButton.disabled) {
       await api(`/api/media/${encodeURIComponent(mediaButton.dataset.deleteMedia)}`, { method: "DELETE" });
@@ -174,6 +212,10 @@ document.addEventListener("click", async (event) => {
       await api(`/api/schedules/${encodeURIComponent(scheduleButton.dataset.deleteSchedule)}`, { method: "DELETE" });
       await refresh();
       showToast("Schedule removed.");
+    } else if (userButton && !userButton.disabled) {
+      await api(`/api/users/${encodeURIComponent(userButton.dataset.deleteUser)}`, { method: "DELETE" });
+      await refresh();
+      showToast("User removed.");
     }
   } catch (error) {
     showToast(error.message);

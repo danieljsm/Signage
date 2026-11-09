@@ -22,6 +22,7 @@
       <button id="start-player" class="start-player-button" type="button" title="Start the fullscreen signage player on display 2" disabled>
         <span aria-hidden="true">▣</span> Start on display 2
       </button>
+      <a class="account-link" href="/change-password" title="Change password">{{ current_user.username }}</a>
       <form class="logout-form" method="post" action="/logout">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="logout-link" type="submit">Sign out</button>
@@ -35,6 +36,7 @@
       <a class="rail-item active" href="#overview"><span class="rail-icon">▦</span> Overview</a>
       <a class="rail-item" href="#library"><span class="rail-icon">▧</span> Image library <span id="nav-count" class="rail-count">0</span></a>
       <a class="rail-item" href="#schedule"><span class="rail-icon">◷</span> Schedule</a>
+      <a id="users-nav" class="rail-item" href="#users" hidden><span class="rail-icon">♙</span> Users</a>
       <div class="rail-bottom">
         <div class="rail-section-label">DISPLAY</div>
         <div class="display-card">
@@ -110,6 +112,22 @@
         </form>
         <div id="schedule-list" class="schedule-list"></div>
         <div id="schedule-empty" class="schedule-empty" hidden>No scheduled images yet.</div>
+      </section>
+      <section id="users-section" class="section-block users-section" hidden>
+        <div class="section-heading">
+          <div>
+            <div class="section-kicker">03 / ACCESS</div>
+            <h2>User management</h2>
+            <p>Create manager accounts or add another administrator.</p>
+          </div>
+        </div>
+        <form id="user-form" class="schedule-form user-form">
+          <label class="field"><span>USERNAME</span><input id="new-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" autocomplete="off" required></label>
+          <label class="field"><span>TEMPORARY PASSWORD</span><input id="new-user-password" name="password" type="password" minlength="12" autocomplete="new-password" required></label>
+          <label class="field"><span>ROLE</span><select id="new-user-role" name="role"><option value="manager">Manager</option><option value="admin">Administrator</option></select></label>
+          <button class="button button-dark schedule-submit" type="submit"><span aria-hidden="true">＋</span> Add user</button>
+        </form>
+        <div id="user-list" class="user-list"></div>
       </section>
       <footer class="page-footer"><span>FRAME/WORK</span><span>LOCAL SIGNAGE CONTROL</span></footer>
     </div>

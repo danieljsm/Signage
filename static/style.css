@@ -41,6 +41,8 @@ a { color: inherit; text-decoration: none; }
 .logout-form { margin: 0; }
 .logout-link { padding: 0; color: #c1ccc4; border: 0; background: transparent; cursor: pointer; font-size: 11px; font-weight: 600; }
 .logout-link:hover { color: #fff; }
+.account-link { max-width: 120px; overflow: hidden; color: #d3ded5; font-size: 10px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.account-link:hover { color: #fff; }
 
 .workspace { display: grid; grid-template-columns: 218px minmax(0, 1fr); min-height: calc(100vh - 66px); }
 .rail { padding: 34px 15px 20px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: #f8f9f6; }
@@ -139,6 +141,17 @@ h2 { margin-top: 5px; font: 700 20px/1.25 var(--font-display); }
 .schedule-times { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #667168; font-size: 9px; }
 .schedule-times b { color: var(--orange); font-weight: 500; }
 .schedule-empty { padding: 22px 0; color: #89938b; font-size: 11px; text-align: center; }
+.users-section { padding-top: 29px; border-top: 1px solid var(--line); }
+.user-form { grid-template-columns: minmax(140px, 1fr) minmax(190px, 1.4fr) minmax(125px, .8fr) auto; }
+.user-list { margin-top: 14px; border-top: 1px solid var(--line); }
+.user-row { min-height: 60px; display: grid; grid-template-columns: 34px minmax(130px, 1fr) minmax(82px, auto) 32px; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.user-avatar { width: 30px; height: 30px; display: grid; place-items: center; color: var(--green); border-radius: 50%; background: var(--mint); font: 700 12px var(--font-display); }
+.user-identity { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.user-identity > span { overflow: hidden; font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.user-identity small { overflow: hidden; color: #8b948c; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.role-badge { justify-self: start; padding: 5px 7px; color: #596c5d; border-radius: 2px; background: #e9eee9; font-size: 8px; font-weight: 700; letter-spacing: .5px; }
+.role-badge.role-admin { color: #8a4c34; background: #f9e9df; }
+.user-delete { justify-self: end; }
 .page-footer { margin-top: 48px; padding-top: 13px; display: flex; justify-content: space-between; border-top: 1px solid var(--line); color: #9aa39b; font-size: 8px; font-weight: 700; letter-spacing: .8px; }
 .toast { position: fixed; right: 22px; bottom: 20px; z-index: 3; max-width: min(390px, calc(100vw - 32px)); padding: 12px 16px; color: #fff; border-radius: 4px; background: var(--ink); box-shadow: 0 7px 25px rgb(15 25 18 / 18%); font-size: 12px; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .2s ease, transform .2s ease; }
 .toast.visible { opacity: 1; transform: translateY(0); }
@@ -156,6 +169,7 @@ h2 { margin-top: 5px; font: 700 20px/1.25 var(--font-display); }
   .topbar { height: 57px; padding: 0 17px; }
   .server-status { display: none; }
   .topbar-right { gap: 12px; }
+  .account-link { display: none; }
   .start-player-button { width: 32px; min-width: 32px; padding: 0; justify-content: center; overflow: hidden; font-size: 0; }
   .start-player-button span { font-size: 14px; }
   .logout-link { font-size: 10px; }
@@ -178,6 +192,11 @@ h2 { margin-top: 5px; font: 700 20px/1.25 var(--font-display); }
   .schedule-form { grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; }
   .image-field { grid-column: 1 / -1; }
   .schedule-submit { grid-column: 1 / -1; width: 100%; }
+  .users-section { padding-top: 24px; }
+  .user-form { grid-template-columns: 1fr 1fr; }
+  .user-row { grid-template-columns: 32px minmax(100px, 1fr) auto 27px; gap: 6px; }
+  .user-identity small { font-size: 8px; }
+  .role-badge { padding: 4px 5px; font-size: 7px; }
   .schedule-row { grid-template-columns: 48px minmax(90px, 1fr) 26px; gap: 7px; padding: 8px 0; }
   .schedule-image { width: 43px; height: 29px; }
   .schedule-times { grid-column: 2; grid-row: 2; gap: 5px; font-size: 8px; }

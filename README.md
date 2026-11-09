@@ -1,6 +1,6 @@
 # FRAME/WORK Signage
 
-A small self-hosted signage system for Ubuntu Studio. Upload 1920 x 1080 JPEG, PNG, or WebP images, assign non-overlapping local-time slots, and show the scheduled image in a fullscreen browser player. Uploaded images and the schedule remain on the host in `instance/`.
+A cross-platform self-hosted signage app for Windows and Ubuntu Studio. Upload 1920 x 1080 JPEG, PNG, or WebP images, assign non-overlapping local-time slots, and show the scheduled image in a fullscreen browser player. Uploaded images and the schedule remain on the host in `instance/`.
 
 ## Deploy on Ubuntu Studio
 
@@ -14,13 +14,13 @@ cd signage
 sudo bash deploy/install.sh
 ```
 
-The installer installs the server dependencies and system service, prompts you to set admin credentials, and installs the desktop autostart entry for the selected Ubuntu user. It does not enable desktop auto-login; configure that in Ubuntu Studio's user settings if the signage player should start after reboot without manual sign-in.
+The installer installs the server and desktop dependencies, starts the system service, and installs the player autostart entry and desktop manager shortcut. It does not enable desktop auto-login; configure that in Ubuntu Studio's user settings if the signage player should start after reboot without manual sign-in.
 
-Open `http://localhost:8080` on the signage computer or `http://<computer-ip>:8080` from another computer on the same trusted network. Sign in with the admin username and password from `/etc/signage/signage.env`. The display-only player is at `/display`.
+Fresh installs use `admin` / `signage_admin`; the first login requires setting a new password. Existing installations keep their configured admin credentials when creating the user store. Open **FRAME/WORK Signage** from the Applications menu for a desktop window, or use `http://localhost:8080`. The display-only player is at `/display`.
 
 ## Deploy on Windows
 
-Install Python 3.11 or newer and Microsoft Edge or Google Chrome. Since this repository is private, authenticate to GitHub first, then clone and run the per-user installer in PowerShell:
+Install Python 3.11 or newer, Microsoft Edge or Google Chrome, and the Microsoft Edge WebView2 Runtime. Since this repository is private, authenticate to GitHub first, then clone and run the per-user installer in PowerShell:
 
 ```powershell
 gh auth login --hostname github.com --git-protocol https --web
@@ -29,7 +29,11 @@ cd Signage
 powershell -ExecutionPolicy Bypass -File .\deploy\install-windows.ps1
 ```
 
-The installer stores the app under `%LOCALAPPDATA%\Signage`, prompts for admin credentials, and adds a Windows Startup shortcut for the web server and player controller. The dashboard's **Start on display 2** button launches the kiosk player on the monitor Windows identifies as `DISPLAY2`. Configure that monitor in Windows Display Settings first.
+The installer stores the app under `%LOCALAPPDATA%\Signage`, adds a Windows Startup shortcut for the web server and player controller, and adds **FRAME/WORK Signage Manager** to the Start Menu. Fresh installs use `admin` / `signage_admin`; the first login requires setting a new password. Existing installations keep their configured admin credentials when creating the user store. The dashboard's **Start on display 2** button launches the kiosk player on the monitor Windows identifies as `DISPLAY2`. Configure that monitor in Windows Display Settings first.
+
+## User management
+
+The first account is an administrator. Administrators can add manager or administrator accounts and remove other accounts. New accounts must change their temporary password at first sign-in. Managers can upload images and manage schedules but cannot manage users. Change your password from the account name in the dashboard header.
 
 ## Start the player on Ubuntu HDMI 2
 

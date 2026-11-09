@@ -18,7 +18,7 @@ if ($PythonLauncher) {
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the signage Python environment.' }
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-foreach ($File in @('app.py', 'requirements.txt')) {
+foreach ($File in @('app.py', 'desktop_app.py', 'requirements.txt')) {
     Copy-Item -Force (Join-Path $SourceDir $File) (Join-Path $InstallDir $File)
 }
 foreach ($Directory in @('deploy', 'static', 'templates')) {
@@ -28,25 +28,12 @@ foreach ($Directory in @('deploy', 'static', 'templates')) {
 & $Python -m pip install -r (Join-Path $InstallDir 'requirements.txt')
 if ($LASTEXITCODE -ne 0) { throw 'Could not install signage dependencies.' }
 
-$AdminUser = Read-Host 'Admin username [admin]'
-if ([string]::IsNullOrWhiteSpace($AdminUser)) { $AdminUser = 'admin' }
-$SecurePassword = Read-Host 'Admin password' -AsSecureString
-if ($SecurePassword.Length -eq 0) { throw 'An admin password is required.' }
-$PasswordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePassword)
-try {
-    $AdminPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($PasswordPointer)
-} finally {
-    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($PasswordPointer)
-}
-
 $KeyBytes = New-Object byte[] 32
 $Random = [Security.Cryptography.RandomNumberGenerator]::Create()
 try { $Random.GetBytes($KeyBytes) } finally { $Random.Dispose() }
 $SessionKey = [BitConverter]::ToString($KeyBytes).Replace('-', '').ToLowerInvariant()
 $DataDir = Join-Path $InstallDir 'data'
 $Config = @{
-    SIGNAGE_ADMIN_USER = $AdminUser
-    SIGNAGE_ADMIN_PASSWORD = $AdminPassword
     SIGNAGE_SECRET_KEY = $SessionKey
     SIGNAGE_DATA_DIR = $DataDir
 }
@@ -67,6 +54,13 @@ $Shortcut.WorkingDirectory = $InstallDir
 $Shortcut.WindowStyle = 7
 $Shortcut.Save()
 
+$ProgramsDir = [Environment]::GetFolderPath('Programs')
+$ManagerShortcut = $Shell.CreateShortcut((Join-Path $ProgramsDir 'FRAME-Work Signage Manager.lnk'))
+$ManagerShortcut.TargetPath = Join-Path $VenvDir 'Scripts\pythonw.exe'
+$ManagerShortcut.Arguments = "`"$(Join-Path $InstallDir 'desktop_app.py')`""
+$ManagerShortcut.WorkingDirectory = $InstallDir
+$ManagerShortcut.Save()
+
 Start-Process -FilePath $PowerShellPath `
     -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$LauncherPath`"") `
     -WindowStyle Hidden
@@ -75,5 +69,7 @@ Write-Host ''
 Write-Host 'FRAME/WORK Signage is installed for this Windows user.'
 Write-Host 'Admin page: http://localhost:8080'
 Write-Host 'Display:    http://localhost:8080/display'
+Write-Host 'Default first-login credentials: admin / signage_admin (you will be required to change this password).'
 Write-Host 'The player opens on Windows Display 2 when that monitor is connected.'
 Write-Host 'The web server and player controller start when this user signs in.'
+Write-Host 'Launch FRAME-Work Signage Manager from the Start Menu to manage it in a desktop window.'
