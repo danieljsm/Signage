@@ -31,13 +31,28 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not install signage dependencies.' }
 $KeyBytes = New-Object byte[] 32
 $Random = [Security.Cryptography.RandomNumberGenerator]::Create()
 try { $Random.GetBytes($KeyBytes) } finally { $Random.Dispose() }
-$SessionKey = [BitConverter]::ToString($KeyBytes).Replace('-', '').ToLowerInvariant()
-$DataDir = Join-Path $InstallDir 'data'
-$Config = @{
-    SIGNAGE_SECRET_KEY = $SessionKey
-    SIGNAGE_DATA_DIR = $DataDir
+$GeneratedSessionKey = [BitConverter]::ToString($KeyBytes).Replace('-', '').ToLowerInvariant()
+$ConfigPath = Join-Path $InstallDir 'signage.env.json'
+$PreviousConfig = if (Test-Path $ConfigPath) {
+    Get-Content -Raw -Path $ConfigPath | ConvertFrom-Json
+} else {
+    $null
 }
-$Config | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $InstallDir 'signage.env.json')
+function Get-PreviousConfigValue($Name, $Fallback) {
+    if ($PreviousConfig -and $PreviousConfig.PSObject.Properties.Name -contains $Name -and $PreviousConfig.$Name) {
+        return [string]$PreviousConfig.$Name
+    }
+    return $Fallback
+}
+$Config = @{
+    SIGNAGE_SECRET_KEY = Get-PreviousConfigValue 'SIGNAGE_SECRET_KEY' $GeneratedSessionKey
+    SIGNAGE_DATA_DIR = Get-PreviousConfigValue 'SIGNAGE_DATA_DIR' (Join-Path $InstallDir 'data')
+}
+foreach ($Name in @('SIGNAGE_ADMIN_USER', 'SIGNAGE_ADMIN_PASSWORD')) {
+    $Value = Get-PreviousConfigValue $Name ''
+    if ($Value) { $Config[$Name] = $Value }
+}
+$Config | ConvertTo-Json | Set-Content -Encoding UTF8 $ConfigPath
 
 $StartupDir = [Environment]::GetFolderPath('Startup')
 $ShortcutPath = Join-Path $StartupDir 'FRAME-Work Signage.lnk'

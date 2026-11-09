@@ -20,12 +20,19 @@ Fresh installs use `admin` / `signage_admin`; the first login requires setting a
 
 ## Deploy on Windows
 
-Install Python 3.11 or newer, Microsoft Edge or Google Chrome, and the Microsoft Edge WebView2 Runtime. Since this repository is private, authenticate to GitHub first, then clone and run the per-user installer in PowerShell:
+Install Python 3.11 or newer, Microsoft Edge or Google Chrome, and the Microsoft Edge WebView2 Runtime. For a fresh clone, run these commands in PowerShell; Git Credential Manager will prompt for GitHub access if needed:
 
 ```powershell
-gh auth login --hostname github.com --git-protocol https --web
 git clone https://github.com/danieljsm/Signage.git
 cd Signage
+powershell -ExecutionPolicy Bypass -File .\deploy\install-windows.ps1
+```
+
+If `C:\Users\Daniel\Signage` already exists, update it instead of cloning again:
+
+```powershell
+cd C:\Users\Daniel\Signage
+git pull --ff-only origin main
 powershell -ExecutionPolicy Bypass -File .\deploy\install-windows.ps1
 ```
 
@@ -34,6 +41,26 @@ The installer stores the app under `%LOCALAPPDATA%\Signage`, adds a Windows Star
 ## User management
 
 The first account is an administrator. Administrators can add manager or administrator accounts and remove other accounts. New accounts must change their temporary password at first sign-in. Managers can upload images and manage schedules but cannot manage users. Change your password from the account name in the dashboard header.
+
+## Stop or uninstall on Windows
+
+From the repository folder in PowerShell, stop the Signage server, player controller, and kiosk browser:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\stop-windows.ps1
+```
+
+Uninstall the app and shortcuts while preserving media, schedules, and user data in a timestamped `%LOCALAPPDATA%\Signage-data-backup-*` folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\uninstall-windows.ps1
+```
+
+To also permanently delete the app's media, schedules, and user data, pass `-PurgeData`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\uninstall-windows.ps1 -PurgeData
+```
 
 ## Start the player on Ubuntu HDMI 2
 
