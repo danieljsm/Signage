@@ -4,11 +4,12 @@ A small self-hosted signage system for Ubuntu Studio. Upload 1920 x 1080 JPEG, P
 
 ## Deploy on Ubuntu Studio
 
-On the Ubuntu Studio machine, install Git, clone this repository, and run the installer:
+On the Ubuntu Studio machine, install Git and GitHub CLI, authenticate to this private repository, clone it, and run the installer:
 
 ```bash
-sudo apt update && sudo apt install -y git
-git clone https://github.com/OWNER/REPOSITORY.git signage
+sudo apt update && sudo apt install -y git gh
+gh auth login --hostname github.com --git-protocol https --web
+git clone https://github.com/danieljsm/Signage.git signage
 cd signage
 sudo bash deploy/install.sh
 ```
@@ -17,9 +18,22 @@ The installer installs the server dependencies and system service, prompts you t
 
 Open `http://localhost:8080` on the signage computer or `http://<computer-ip>:8080` from another computer on the same trusted network. Sign in with the admin username and password from `/etc/signage/signage.env`. The display-only player is at `/display`.
 
-## Start the player on HDMI 2
+## Deploy on Windows
 
-The web server starts at boot. The player controller and fullscreen signage player start when the Ubuntu Studio desktop account logs in. The dashboard's **Start on HDMI 2** button asks the desktop-session controller to launch the player on the connected `HDMI-2` output. The controller listens on loopback only. This requires an X11 session, `xrandr`, and a connected HDMI-2 display. If the output is not enabled yet, the controller enables it to the right of the primary display; if the output is unavailable, the dashboard reports the reason. The desktop session must be logged in for the controller and display to run.
+Install Python 3.11 or newer and Microsoft Edge or Google Chrome. Since this repository is private, authenticate to GitHub first, then clone and run the per-user installer in PowerShell:
+
+```powershell
+gh auth login --hostname github.com --git-protocol https --web
+git clone https://github.com/danieljsm/Signage.git
+cd Signage
+powershell -ExecutionPolicy Bypass -File .\deploy\install-windows.ps1
+```
+
+The installer stores the app under `%LOCALAPPDATA%\Signage`, prompts for admin credentials, and adds a Windows Startup shortcut for the web server and player controller. The dashboard's **Start on display 2** button launches the kiosk player on the monitor Windows identifies as `DISPLAY2`. Configure that monitor in Windows Display Settings first.
+
+## Start the player on Ubuntu HDMI 2
+
+The web server starts at boot. The player controller and fullscreen signage player start when the Ubuntu Studio desktop account logs in. The dashboard's **Start on display 2** button asks the desktop-session controller to launch the player on the connected `HDMI-2` output. The controller listens on loopback only. This requires an X11 session, `xrandr`, and a connected HDMI-2 display. If the output is not enabled yet, the controller enables it to the right of the primary display; if the output is unavailable, the dashboard reports the reason. The desktop session must be logged in for the controller and display to run.
 
 ## Scheduling behavior
 

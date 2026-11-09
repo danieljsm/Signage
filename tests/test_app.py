@@ -79,18 +79,18 @@ class SignageAppTests(unittest.TestCase):
     def test_hdmi_launch_forwards_to_local_controller(self):
         response_context = unittest.mock.MagicMock()
         response_context.__enter__.return_value.read.return_value = (
-            b'{"ok": true, "message": "Signage player started on HDMI-2."}'
+            b'{"ok": true, "message": "Signage player started on display 2."}'
         )
         with patch.object(signage, "urlopen", return_value=response_context) as agent_request:
-            response = self.client.post("/api/player/hdmi-2", headers=self.auth)
+            response = self.client.post("/api/player/display-2", headers=self.auth)
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("HDMI-2", response.get_json()["message"])
-        self.assertEqual(agent_request.call_args.args[0].full_url, "http://127.0.0.1:8091/start/hdmi-2")
+        self.assertIn("display 2", response.get_json()["message"])
+        self.assertEqual(agent_request.call_args.args[0].full_url, "http://127.0.0.1:8091/start/display-2")
 
     def test_hdmi_launch_reports_missing_local_controller(self):
         with patch.object(signage, "urlopen", side_effect=URLError("connection refused")):
-            response = self.client.post("/api/player/hdmi-2", headers=self.auth)
+            response = self.client.post("/api/player/display-2", headers=self.auth)
 
         self.assertEqual(response.status_code, 503)
         self.assertIn("desktop player controller is not running", response.get_json()["error"])

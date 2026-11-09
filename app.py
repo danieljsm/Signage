@@ -152,18 +152,18 @@ def api_state():
     return jsonify(state)
 
 
-@app.post("/api/player/hdmi-2")
+@app.post("/api/player/display-2")
 @admin_required
 @csrf_required
 def start_player_hdmi_2():
-    agent_request = Request("http://127.0.0.1:8091/start/hdmi-2", data=b"", method="POST")
+    agent_request = Request("http://127.0.0.1:8091/start/display-2", data=b"", method="POST")
     try:
         with urlopen(agent_request, timeout=3) as response:
             result = json.loads(response.read().decode("utf-8"))
     except (URLError, TimeoutError, OSError):
-        return jsonify(error="The Ubuntu desktop player controller is not running. Sign in to the signage desktop first."), 503
+        return jsonify(error="The desktop player controller is not running. Sign in to the signage computer first."), 503
     if not result.get("ok"):
-        return jsonify(error=result.get("message", "Could not start the display on HDMI 2.")), 503
+        return jsonify(error=result.get("message", "Could not start the player on display 2.")), 503
     return jsonify(message=result["message"])
 
 

@@ -112,7 +112,7 @@ async function refresh() {
 startPlayerButton.addEventListener("click", async () => {
   startPlayerButton.disabled = true;
   try {
-    const result = await api("/api/player/hdmi-2", { method: "POST" });
+    const result = await api("/api/player/display-2", { method: "POST" });
     showToast(result.message);
   } catch (error) {
     showToast(error.message);

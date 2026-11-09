@@ -102,7 +102,7 @@ def start_player():
 
 class PlayerAgentHandler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path != "/start/hdmi-2":
+        if self.path != "/start/display-2":
             self.send_error(404)
             return
         if self.client_address[0] not in {"127.0.0.1", "::1"}:
