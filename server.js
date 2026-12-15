@@ -118,6 +118,24 @@ app.post('/api/displays/:id', (req, res) => {
   res.json(display);
 });
 
+// Remove an unused/offline display
+app.delete('/api/displays/:id', (req, res) => {
+  const { id } = req.params;
+  const ws = displayClients.get(id);
+  if (ws) {
+    displayClients.delete(id);
+    try { ws.close(); } catch (e) {}
+  }
+
+  const success = dataStore.removeDisplay(id);
+  if (success) {
+    broadcastToAdmins({ event: 'display_deleted', id });
+    res.json({ success: true });
+  } else {
+    res.status(404).json({ error: 'Display not found.' });
+  }
+});
+
 // Assign content (asset or playlist) to a display
 app.post('/api/displays/:id/assign', (req, res) => {
   const { id } = req.params;

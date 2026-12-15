@@ -502,6 +502,11 @@ section {
   flex-grow: 1;
 }
 
+.display-card-actions .btn-delete-icon {
+  flex-grow: 0;
+  padding: 0.4rem 0.65rem;
+}
+
 /* Tabs for Asset Library */
 .tabs-header {
   display: flex;

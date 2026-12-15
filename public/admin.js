@@ -337,6 +337,7 @@
         <div class="display-card-actions">
           <button class="btn btn-primary btn-sm btn-assign" data-id="${d.id}" data-name="${escapeHtml(d.name)}">Assign Content</button>
           <button class="btn btn-secondary btn-sm btn-clear" data-id="${d.id}" ${d.currentContentType === 'none' ? 'disabled' : ''}>Clear</button>
+          <button class="btn btn-secondary btn-sm btn-delete-icon btn-delete-display" data-id="${d.id}" title="Remove display">🗑️</button>
         </div>
       `;
 
@@ -392,8 +393,29 @@
         assignContentToDisplay(d.id, 'none', '');
       });
 
+      card.querySelector('.btn-delete-display').addEventListener('click', () => {
+        deleteDisplay(d.id, d.name);
+      });
+
       displaysContainer.appendChild(card);
     });
+  }
+
+  async function deleteDisplay(id, name) {
+    if (!confirm(`Remove display "${name}" from the dashboard?`)) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/displays/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchData();
+      } else {
+        alert('Failed to remove display.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
   }
 
   // Save Config API call helper
