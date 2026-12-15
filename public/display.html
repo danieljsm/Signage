@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Digital Signage Display</title>
+  <link rel="stylesheet" href="display.css">
+</head>
+<body>
+  <div class="container">
+    <!-- Image element -->
+    <img id="display-image" class="display-element hidden" alt="Signage Content">
+
+    <!-- IFrame element for external URLs -->
+    <iframe id="display-iframe" class="display-element hidden" src="about:blank" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+
+    <!-- Status overlay for connection warnings/debug -->
+    <div id="status-overlay" class="status-overlay">
+      <div class="spinner"></div>
+      <div id="status-text">Connecting to Signage Server...</div>
+    </div>
+
+    <!-- Debug info overlay (toggled via Remote Config) -->
+    <div id="debug-overlay" class="debug-overlay hidden">
+      <div class="debug-title">📺 Signage Debug Info</div>
+      <div class="debug-row"><span>Display ID:</span> <strong id="debug-id">-</strong></div>
+      <div class="debug-row"><span>Connection:</span> <strong id="debug-conn">-</strong></div>
+      <div class="debug-row"><span>Image Scaling:</span> <strong id="debug-scaling">-</strong></div>
+      <div class="debug-row"><span>Active Content:</span> <strong id="debug-content">-</strong></div>
+    </div>
+  </div>
+
+  <script src="display.js"></script>
+</body>
+</html>

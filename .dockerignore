@@ -1,0 +1,10 @@
+node_modules
+npm-debug.log
+db.json
+uploads
+data
+deploy
+.git
+.gitignore
+Dockerfile
+docker-compose.yml

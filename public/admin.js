@@ -1,0 +1,865 @@
+(function() {
+  // Global State
+  let displays = [];
+  let assets = [];
+  let playlists = [];
+  let selectedDisplayId = null;
+  let adminSocket = null;
+
+  // DOM Elements
+  const displaysContainer = document.getElementById('displays-container');
+  const imagesGrid = document.getElementById('images-grid');
+  const urlsContainer = document.getElementById('urls-container');
+  const playlistsListContainer = document.getElementById('playlists-list-container');
+  
+  // Forms & Inputs
+  const uploadForm = document.getElementById('upload-image-form');
+  const fileInput = document.getElementById('image-file-input');
+  const addUrlForm = document.getElementById('add-url-form');
+  const urlNameInput = document.getElementById('url-name');
+  const urlValueInput = document.getElementById('url-value');
+  
+  // Playlist Form
+  const playlistForm = document.getElementById('playlist-form');
+  const playlistEditId = document.getElementById('playlist-edit-id');
+  const playlistNameInput = document.getElementById('playlist-name');
+  const playlistBuilderItems = document.getElementById('playlist-builder-items');
+  const btnPlaylistAddItem = document.getElementById('btn-playlist-add-item');
+  const btnPlaylistCancelEdit = document.getElementById('btn-playlist-cancel-edit');
+  const playlistCreatorHeading = document.getElementById('playlist-creator-heading');
+  
+  // Progress Bar
+  const progressContainer = document.getElementById('upload-progress-container');
+  const progressFileName = document.getElementById('upload-file-name');
+  const progressPercent = document.getElementById('upload-percent');
+  const progressBar = document.getElementById('upload-progress-bar');
+  
+  // System Health Stats
+  const statActiveDisplays = document.getElementById('stat-active-displays');
+  const statUptime = document.getElementById('stat-uptime');
+  const statPlatform = document.getElementById('stat-platform');
+  const statMemory = document.getElementById('stat-memory');
+  const statMemoryBar = document.getElementById('stat-memory-bar');
+  const statDbAssets = document.getElementById('stat-db-assets');
+  const statDbSize = document.getElementById('stat-db-size');
+  
+  // Modal Elements
+  const assignModal = document.getElementById('assign-modal');
+  const modalDisplayName = document.getElementById('modal-display-name');
+  const modalImagesGrid = document.getElementById('modal-images-grid');
+  const modalUrlsGrid = document.getElementById('modal-urls-grid');
+  const modalPlaylistsGrid = document.getElementById('modal-playlists-grid');
+  const btnModalAssignNone = document.getElementById('btn-modal-assign-none');
+  const modalCloseBtn = document.getElementById('modal-close-btn');
+
+  // Simulated Display Generator
+  const btnAddSimulatedDisplay = document.getElementById('btn-add-simulated-display');
+
+  // 1. Initialisation & Event Listeners
+  function init() {
+    setupWebSocket();
+    fetchData();
+    pollSystemStatus();
+    setInterval(pollSystemStatus, 2000); // Update system report every 2s
+
+    // Tab Switching Logic for Library
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Tab Switching Logic for Modal
+    document.querySelectorAll('.modal-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.modal-tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.modal-pane').forEach(p => p.classList.remove('active'));
+        
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.modalTab).classList.add('active');
+      });
+    });
+
+    // Upload triggers
+    fileInput.addEventListener('change', handleImageUpload);
+    
+    // Upload Area drag & drop styling
+    const uploadArea = document.querySelector('.upload-area');
+    ['dragenter', 'dragover'].forEach(eventName => {
+      uploadArea.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = 'var(--accent-purple)';
+        uploadArea.style.background = 'rgba(99, 102, 241, 0.05)';
+      }, false);
+    });
+    ['dragleave', 'drop'].forEach(eventName => {
+      uploadArea.addEventListener(eventName, (e) => {
+        e.preventDefault();
+        uploadArea.style.borderColor = 'var(--border-color)';
+        uploadArea.style.background = 'rgba(255, 255, 255, 0.01)';
+      }, false);
+    });
+    uploadArea.addEventListener('drop', (e) => {
+      const dt = e.dataTransfer;
+      const files = dt.files;
+      if (files.length > 0) {
+        fileInput.files = files;
+        handleImageUpload();
+      }
+    });
+
+    // Add URL handler
+    addUrlForm.addEventListener('submit', handleAddUrl);
+
+    // Playlist handlers
+    btnPlaylistAddItem.addEventListener('click', () => addPlaylistBuilderRow());
+    playlistForm.addEventListener('submit', handleSavePlaylist);
+    btnPlaylistCancelEdit.addEventListener('click', cancelPlaylistEdit);
+
+    // Modal close
+    modalCloseBtn.addEventListener('click', closeAssignModal);
+    assignModal.addEventListener('click', (e) => {
+      if (e.target === assignModal) closeAssignModal();
+    });
+    
+    // Modal clear action
+    btnModalAssignNone.addEventListener('click', () => {
+      if (selectedDisplayId) {
+        assignContentToDisplay(selectedDisplayId, 'none', '');
+      }
+    });
+
+    // Add simulated display
+    btnAddSimulatedDisplay.addEventListener('click', () => {
+      const uniqueId = 'disp-' + Math.floor(Math.random() * 10000);
+      window.open(`/display.html?id=${uniqueId}`, '_blank');
+    });
+  }
+
+  // 2. Fetch Data
+  async function fetchData() {
+    try {
+      const [displaysRes, assetsRes, playlistsRes] = await Promise.all([
+        fetch('/api/displays'),
+        fetch('/api/assets'),
+        fetch('/api/playlists')
+      ]);
+      
+      displays = await displaysRes.json();
+      assets = await assetsRes.json();
+      playlists = await playlistsRes.json();
+
+      renderDisplays();
+      renderAssets();
+      renderPlaylists();
+    } catch (err) {
+      console.error('Error fetching dashboard data:', err);
+    }
+  }
+
+  // 3. Setup WebSocket client to receive live reports
+  function setupWebSocket() {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws/admin`;
+    const statusPill = document.getElementById('dashboard-ws-status');
+
+    adminSocket = new WebSocket(wsUrl);
+
+    adminSocket.onopen = () => {
+      statusPill.innerHTML = '<span class="status-dot green"></span> Connected';
+      statusPill.classList.remove('disconnected');
+    };
+
+    adminSocket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        console.log('WS Dashboard Update:', data);
+
+        // For simplicity and robust sync, we refresh data when database changes occur
+        fetchData();
+      } catch (err) {
+        console.error('Error parsing admin WS update:', err);
+      }
+    };
+
+    adminSocket.onclose = () => {
+      statusPill.innerHTML = '<span class="status-dot red"></span> Disconnected';
+      statusPill.classList.add('disconnected');
+      setTimeout(setupWebSocket, 3000);
+    };
+  }
+
+  // 4. Poll System Status Report
+  async function pollSystemStatus() {
+    try {
+      const res = await fetch('/api/system/status');
+      const stats = await res.json();
+
+      const days = Math.floor(stats.uptime / (3600 * 24));
+      const hours = Math.floor((stats.uptime % (3600 * 24)) / 3600);
+      const minutes = Math.floor((stats.uptime % 3600) / 60);
+      const seconds = stats.uptime % 60;
+      
+      const pad = (num) => String(num).padStart(2, '0');
+      const uptimeStr = `${days > 0 ? days + 'd ' : ''}${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+
+      statUptime.textContent = uptimeStr;
+      statPlatform.textContent = `${stats.platform} (${stats.arch}) | Node ${stats.nodeVersion}`;
+      
+      statActiveDisplays.textContent = `${stats.activeConnections} / ${stats.totalDisplays}`;
+      
+      const usedMem = stats.totalMemory - stats.freeMemory;
+      const totalGB = (stats.totalMemory / (1024 * 1024 * 1024)).toFixed(1);
+      const usedGB = (usedMem / (1024 * 1024 * 1024)).toFixed(1);
+      const memPercent = Math.round((usedMem / stats.totalMemory) * 100);
+      
+      statMemory.textContent = `${usedGB} GB / ${totalGB} GB (${memPercent}%)`;
+      statMemoryBar.style.width = `${memPercent}%`;
+      
+      statDbAssets.textContent = `${assets.length} assets`;
+      statDbSize.textContent = `${(stats.dbSize / 1024).toFixed(2)} KB storage`;
+    } catch (err) {
+      console.error('Error polling system status:', err);
+    }
+  }
+
+  // 5. Render Displays List
+  function renderDisplays() {
+    if (displays.length === 0) {
+      displaysContainer.innerHTML = `
+        <div class="loading-placeholder">
+          No displays registered yet. Click "+ Add Display" to launch a display client!
+        </div>
+      `;
+      return;
+    }
+
+    displaysContainer.innerHTML = '';
+    
+    const sortedDisplays = [...displays].sort((a, b) => {
+      if (a.status === 'online' && b.status !== 'online') return -1;
+      if (a.status !== 'online' && b.status === 'online') return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    sortedDisplays.forEach(d => {
+      const card = document.createElement('div');
+      card.className = `display-card ${d.status === 'online' ? 'online' : 'offline'}`;
+      
+      const isOnline = d.status === 'online';
+      const statusDotClass = isOnline ? 'green' : 'grey';
+      
+      // Content Preview Details
+      let previewHtml = '📭';
+      let contentLabel = 'Content: None (Black Screen)';
+      let contentValue = 'Idle';
+      
+      if (d.currentContentType === 'image') {
+        previewHtml = `<img src="${d.currentContentValue}" class="content-preview-thumbnail" alt="thumbnail">`;
+        contentLabel = 'Image File';
+        contentValue = d.currentContentValue.split('/').pop();
+      } else if (d.currentContentType === 'url') {
+        previewHtml = '<span class="content-preview-thumbnail">🌐</span>';
+        contentLabel = 'External Web URL';
+        contentValue = d.currentContentValue;
+      } else if (d.currentContentType === 'playlist') {
+        previewHtml = '<span class="content-preview-thumbnail">📂</span>';
+        const pl = playlists.find(p => p.id === d.currentContentValue);
+        contentLabel = 'Active Playlist';
+        contentValue = pl ? pl.name : 'Unknown Playlist';
+      }
+
+      const statusDetail = d.statusInfo ? `<div class="display-status-section">💬 ${d.statusInfo}</div>` : '';
+
+      // Initialize remote config defaults if missing
+      const imageMode = d.config ? d.config.imageMode : 'contain';
+      const showDebug = d.config ? d.config.showDebug : false;
+
+      card.innerHTML = `
+        <div class="display-card-header">
+          <div class="display-title-group">
+            <input type="text" class="name-input" value="${escapeHtml(d.name)}" title="Click to rename display" data-id="${d.id}">
+            <span class="display-id-badge">${escapeHtml(d.id)}</span>
+          </div>
+          <div class="display-status-section">
+            <span class="status-dot ${statusDotClass}"></span>
+            <span>${isOnline ? 'Online' : 'Offline'}</span>
+          </div>
+        </div>
+        
+        <div class="display-current-content">
+          ${previewHtml}
+          <div class="content-info">
+            <span class="content-info-label">${contentLabel}</span>
+            <span class="content-info-value" title="${escapeHtml(contentValue)}">${escapeHtml(contentValue)}</span>
+          </div>
+        </div>
+
+        ${statusDetail}
+
+        <!-- Remote Configuration Controls -->
+        <div class="display-config-row">
+          <div class="config-item">
+            <label>Scale:</label>
+            <select class="config-image-mode" data-id="${d.id}">
+              <option value="contain" ${imageMode === 'contain' ? 'selected' : ''}>Contain</option>
+              <option value="cover" ${imageMode === 'cover' ? 'selected' : ''}>Cover</option>
+            </select>
+          </div>
+          
+          <div class="config-item">
+            <label>
+              <input type="checkbox" class="config-show-debug" data-id="${d.id}" ${showDebug ? 'checked' : ''}>
+              Debug
+            </label>
+          </div>
+
+          <button class="btn btn-secondary btn-sm btn-reload" data-id="${d.id}" ${!isOnline ? 'disabled' : ''} title="Force reload page">
+            🔄 Reload
+          </button>
+        </div>
+
+        <div class="display-card-actions">
+          <button class="btn btn-primary btn-sm btn-assign" data-id="${d.id}" data-name="${escapeHtml(d.name)}">Assign Content</button>
+          <button class="btn btn-secondary btn-sm btn-clear" data-id="${d.id}" ${d.currentContentType === 'none' ? 'disabled' : ''}>Clear</button>
+        </div>
+      `;
+
+      // Event listener for inline renaming
+      const input = card.querySelector('.name-input');
+      input.addEventListener('change', async (e) => {
+        const newName = e.target.value.trim();
+        if (newName) {
+          try {
+            await fetch(`/api/displays/${d.id}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: newName })
+            });
+          } catch (err) {
+            console.error(err);
+          }
+        }
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') input.blur();
+      });
+
+      // Remote Config Toggles Listener
+      card.querySelector('.config-image-mode').addEventListener('change', (e) => {
+        saveDisplayRemoteConfig(d.id, { imageMode: e.target.value });
+      });
+
+      card.querySelector('.config-show-debug').addEventListener('change', (e) => {
+        saveDisplayRemoteConfig(d.id, { showDebug: e.target.checked });
+      });
+
+      // Remote Reload Trigger
+      card.querySelector('.btn-reload').addEventListener('click', async () => {
+        try {
+          const res = await fetch(`/api/displays/${d.id}/reload`, { method: 'POST' });
+          if (!res.ok) alert('Failed to reload client.');
+        } catch (err) {
+          console.error(err);
+        }
+      });
+
+      // Quick actions
+      card.querySelector('.btn-assign').addEventListener('click', () => {
+        openAssignModal(d.id, d.name);
+      });
+
+      card.querySelector('.btn-clear').addEventListener('click', () => {
+        assignContentToDisplay(d.id, 'none', '');
+      });
+
+      displaysContainer.appendChild(card);
+    });
+  }
+
+  // Save Config API call helper
+  async function saveDisplayRemoteConfig(id, configUpdate) {
+    try {
+      await fetch(`/api/displays/${id}/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: configUpdate })
+      });
+    } catch (err) {
+      console.error('Failed to update remote config:', err);
+    }
+  }
+
+  // 6. Render Asset Library Grid
+  function renderAssets() {
+    const images = assets.filter(a => a.type === 'image');
+    const urls = assets.filter(a => a.type === 'url');
+
+    // Images library
+    if (images.length === 0) {
+      imagesGrid.innerHTML = '<div class="loading-placeholder full-width">No images in library. Upload one above!</div>';
+    } else {
+      imagesGrid.innerHTML = '';
+      images.forEach(img => {
+        const card = document.createElement('div');
+        card.className = 'asset-card';
+        card.innerHTML = `
+          <div class="asset-thumbnail-container">
+            <img src="${img.value}" class="asset-thumbnail" alt="${escapeHtml(img.name)}">
+          </div>
+          <div class="asset-card-details">
+            <span class="asset-card-name" title="${escapeHtml(img.name)}">${escapeHtml(img.name)}</span>
+            <div class="asset-card-actions">
+              <button class="btn btn-primary btn-sm btn-asset-push" data-value="${img.value}" data-type="image">Push</button>
+              <button class="btn btn-secondary btn-sm btn-delete-icon btn-asset-delete" data-id="${img.id}">🗑️</button>
+            </div>
+          </div>
+        `;
+        
+        card.querySelector('.btn-asset-push').addEventListener('click', () => {
+          openAssignModalForAsset('image', img.value);
+        });
+
+        card.querySelector('.btn-asset-delete').addEventListener('click', () => {
+          deleteAsset(img.id);
+        });
+
+        imagesGrid.appendChild(card);
+      });
+    }
+
+    // URLs library
+    if (urls.length === 0) {
+      urlsContainer.innerHTML = '<div class="loading-placeholder">No links configured. Add one above!</div>';
+    } else {
+      urlsContainer.innerHTML = '';
+      urls.forEach(url => {
+        const div = document.createElement('div');
+        div.className = 'url-item';
+        div.innerHTML = `
+          <div class="url-item-info">
+            <span class="url-item-name" title="${escapeHtml(url.name)}">${escapeHtml(url.name)}</span>
+            <a href="${url.value}" target="_blank" class="url-item-link" title="${escapeHtml(url.value)}">${escapeHtml(url.value)}</a>
+          </div>
+          <div class="url-item-actions">
+            <button class="btn btn-primary btn-sm btn-asset-push" data-value="${url.value}" data-type="url">Push</button>
+            <button class="btn btn-secondary btn-sm btn-delete-icon btn-asset-delete" data-id="${url.id}">🗑️</button>
+          </div>
+        `;
+
+        div.querySelector('.btn-asset-push').addEventListener('click', () => {
+          openAssignModalForAsset('url', url.value);
+        });
+
+        div.querySelector('.btn-asset-delete').addEventListener('click', () => {
+          deleteAsset(url.id);
+        });
+
+        urlsContainer.appendChild(div);
+      });
+    }
+  }
+
+  // 7. Render Playlists
+  function renderPlaylists() {
+    if (playlists.length === 0) {
+      playlistsListContainer.innerHTML = '<div class="loading-placeholder">No playlists configured. Create one above!</div>';
+      return;
+    }
+
+    playlistsListContainer.innerHTML = '';
+    playlists.forEach(pl => {
+      const card = document.createElement('div');
+      card.className = 'playlist-item-card';
+
+      // Build items previews
+      let previewHtml = '';
+      pl.items.forEach(item => {
+        const asset = assets.find(a => a.id === item.assetId);
+        const name = asset ? asset.name : 'Deleted Asset';
+        previewHtml += `<span class="playlist-preview-pill">${escapeHtml(name)} (${item.duration}s)</span> `;
+      });
+
+      if (pl.items.length === 0) {
+        previewHtml = '<span class="playlist-preview-pill" style="color: var(--accent-red)">Empty Playlist</span>';
+      }
+
+      card.innerHTML = `
+        <div class="playlist-item-header">
+          <div>
+            <span class="playlist-item-name">${escapeHtml(pl.name)}</span>
+            <div class="playlist-item-meta">${pl.items.length} items</div>
+          </div>
+        </div>
+        <div class="playlist-items-preview">
+          ${previewHtml}
+        </div>
+        <div class="playlist-item-actions">
+          <button class="btn btn-primary btn-sm btn-playlist-push">Push</button>
+          <button class="btn btn-secondary btn-sm btn-playlist-edit">Edit</button>
+          <button class="btn btn-secondary btn-sm btn-delete-icon btn-playlist-delete">🗑️</button>
+        </div>
+      `;
+
+      card.querySelector('.btn-playlist-push').addEventListener('click', () => {
+        openAssignModalForAsset('playlist', pl.id);
+      });
+
+      card.querySelector('.btn-playlist-edit').addEventListener('click', () => {
+        editPlaylist(pl);
+      });
+
+      card.querySelector('.btn-playlist-delete').addEventListener('click', () => {
+        deletePlaylist(pl.id);
+      });
+
+      playlistsListContainer.appendChild(card);
+    });
+  }
+
+  // 8. Playlist Creator Form Builders
+  function addPlaylistBuilderRow(selectedAssetId = '', duration = 10) {
+    const row = document.createElement('div');
+    row.className = 'playlist-builder-row';
+
+    // Build options
+    let optionsHtml = '<option value="" disabled selected>Select Asset</option>';
+    assets.forEach(a => {
+      const typeLabel = a.type === 'image' ? 'Image' : 'URL';
+      optionsHtml += `<option value="${a.id}" ${a.id === selectedAssetId ? 'selected' : ''}>[${typeLabel}] ${escapeHtml(a.name)}</option>`;
+    });
+
+    row.innerHTML = `
+      <select class="builder-asset-select" required>
+        ${optionsHtml}
+      </select>
+      <input type="number" class="builder-asset-duration" placeholder="Secs" min="2" max="3600" value="${duration}" required title="Display duration in seconds">
+      <button type="button" class="btn-remove-row" title="Remove row">&times;</button>
+    `;
+
+    row.querySelector('.btn-remove-row').addEventListener('click', () => {
+      row.remove();
+    });
+
+    playlistBuilderItems.appendChild(row);
+  }
+
+  async function handleSavePlaylist(e) {
+    e.preventDefault();
+    const name = playlistNameInput.value.trim();
+    const editId = playlistEditId.value;
+
+    if (!name) return;
+
+    // Gather items
+    const rows = playlistBuilderItems.querySelectorAll('.playlist-builder-row');
+    const items = [];
+    rows.forEach(row => {
+      const assetId = row.querySelector('.builder-asset-select').value;
+      const duration = parseInt(row.querySelector('.builder-asset-duration').value) || 10;
+      if (assetId) {
+        items.push({ assetId, duration });
+      }
+    });
+
+    if (items.length === 0) {
+      alert('A playlist must have at least one asset.');
+      return;
+    }
+
+    const payload = { name, items };
+    if (editId) payload.id = editId;
+
+    try {
+      const res = await fetch('/api/playlists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        cancelPlaylistEdit();
+        fetchData();
+      } else {
+        alert('Failed to save playlist.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function editPlaylist(playlist) {
+    playlistCreatorHeading.textContent = `Editing: ${playlist.name}`;
+    playlistEditId.value = playlist.id;
+    playlistNameInput.value = playlist.name;
+    btnPlaylistCancelEdit.classList.remove('hidden');
+    
+    // Clear current builder rows
+    playlistBuilderItems.innerHTML = '';
+    
+    // Load rows
+    playlist.items.forEach(item => {
+      addPlaylistBuilderRow(item.assetId, item.duration);
+    });
+  }
+
+  function cancelPlaylistEdit() {
+    playlistCreatorHeading.textContent = 'Create New Playlist';
+    playlistEditId.value = '';
+    playlistNameInput.value = '';
+    btnPlaylistCancelEdit.classList.add('hidden');
+    playlistBuilderItems.innerHTML = '';
+  }
+
+  async function deletePlaylist(id) {
+    if (!confirm('Are you sure you want to delete this playlist? Displays currently showing it will go blank.')) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/playlists/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchData();
+      } else {
+        alert('Failed to delete playlist.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  // 9. Handlers for uploading and editing assets
+  function handleImageUpload() {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('image', file);
+    formData.append('name', file.name);
+
+    progressContainer.classList.remove('hidden');
+    progressFileName.textContent = `Uploading: ${file.name}`;
+    progressBar.style.width = '0%';
+    progressPercent.textContent = '0%';
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/assets/upload', true);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        const percent = Math.round((e.loaded / e.total) * 100);
+        progressBar.style.width = `${percent}%`;
+        progressPercent.textContent = `${percent}%`;
+      }
+    };
+
+    xhr.onload = () => {
+      progressContainer.classList.add('hidden');
+      fileInput.value = '';
+      if (xhr.status === 200) {
+        fetchData();
+      } else {
+        const response = JSON.parse(xhr.responseText);
+        alert(`Upload failed: ${response.error || 'Unknown error'}`);
+      }
+    };
+
+    xhr.onerror = () => {
+      progressContainer.classList.add('hidden');
+      fileInput.value = '';
+      alert('Upload failed due to connection error.');
+    };
+
+    xhr.send(formData);
+  }
+
+  async function handleAddUrl(e) {
+    e.preventDefault();
+    const name = urlNameInput.value.trim();
+    const value = urlValueInput.value.trim();
+
+    if (!name || !value) return;
+
+    try {
+      const res = await fetch('/api/assets/url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, value })
+      });
+
+      if (res.ok) {
+        urlNameInput.value = '';
+        urlValueInput.value = '';
+        fetchData();
+      } else {
+        const err = await res.json();
+        alert(`Failed to add URL: ${err.error}`);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function deleteAsset(id) {
+    if (!confirm('Are you sure you want to delete this asset? Displays currently showing it will go blank.')) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/assets/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchData();
+      } else {
+        alert('Failed to delete asset.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function assignContentToDisplay(displayId, type, value) {
+    try {
+      const res = await fetch(`/api/displays/${displayId}/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, value })
+      });
+
+      if (res.ok) {
+        closeAssignModal();
+        fetchData();
+      } else {
+        alert('Failed to assign content.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  // 10. Content Assign Modal Handlers
+  function openAssignModal(displayId, displayName) {
+    selectedDisplayId = displayId;
+    modalDisplayName.textContent = displayName;
+    
+    renderModalAssets();
+
+    assignModal.classList.remove('hidden');
+  }
+
+  function closeAssignModal() {
+    assignModal.classList.add('hidden');
+    selectedDisplayId = null;
+  }
+
+  function openAssignModalForAsset(type, value) {
+    if (displays.length === 0) {
+      alert('Please add a display first before pushing content.');
+      return;
+    }
+
+    let promptText = 'Select a display to push this content to:\n\n';
+    displays.forEach((d, idx) => {
+      promptText += `${idx + 1}. ${d.name} (${d.status})\n`;
+    });
+    
+    const choice = prompt(promptText);
+    if (choice === null) return;
+    
+    const choiceIdx = parseInt(choice) - 1;
+    if (isNaN(choiceIdx) || choiceIdx < 0 || choiceIdx >= displays.length) {
+      alert('Invalid choice.');
+      return;
+    }
+
+    const selectedDisplay = displays[choiceIdx];
+    assignContentToDisplay(selectedDisplay.id, type, value);
+  }
+
+  function renderModalAssets() {
+    const images = assets.filter(a => a.type === 'image');
+    const urls = assets.filter(a => a.type === 'url');
+
+    // Images in modal
+    if (images.length === 0) {
+      modalImagesGrid.innerHTML = '<p class="modal-desc">No images available</p>';
+    } else {
+      modalImagesGrid.innerHTML = '';
+      images.forEach(img => {
+        const item = document.createElement('div');
+        item.className = 'modal-asset-item';
+        item.innerHTML = `
+          <div class="modal-asset-thumb">
+            <img src="${img.value}" alt="thumb">
+          </div>
+          <div class="modal-asset-name">${escapeHtml(img.name)}</div>
+        `;
+        item.addEventListener('click', () => {
+          assignContentToDisplay(selectedDisplayId, 'image', img.value);
+        });
+        modalImagesGrid.appendChild(item);
+      });
+    }
+
+    // URLs in modal
+    if (urls.length === 0) {
+      modalUrlsGrid.innerHTML = '<p class="modal-desc">No external URLs available</p>';
+    } else {
+      modalUrlsGrid.innerHTML = '';
+      urls.forEach(url => {
+        const item = document.createElement('div');
+        item.className = 'modal-url-item';
+        item.innerHTML = `
+          <div>
+            <div class="modal-url-item-name">${escapeHtml(url.name)}</div>
+            <div class="modal-url-item-val">${escapeHtml(url.value)}</div>
+          </div>
+          <button class="btn btn-primary btn-sm">Select</button>
+        `;
+        item.addEventListener('click', () => {
+          assignContentToDisplay(selectedDisplayId, 'url', url.value);
+        });
+        modalUrlsGrid.appendChild(item);
+      });
+    }
+
+    // Playlists in modal
+    if (playlists.length === 0) {
+      modalPlaylistsGrid.innerHTML = '<p class="modal-desc">No playlists available</p>';
+    } else {
+      modalPlaylistsGrid.innerHTML = '';
+      playlists.forEach(pl => {
+        const item = document.createElement('div');
+        item.className = 'modal-url-item';
+        item.innerHTML = `
+          <div>
+            <div class="modal-url-item-name">${escapeHtml(pl.name)}</div>
+            <div class="modal-url-item-val">${pl.items.length} assets grouped</div>
+          </div>
+          <button class="btn btn-primary btn-sm">Select</button>
+        `;
+        item.addEventListener('click', () => {
+          assignContentToDisplay(selectedDisplayId, 'playlist', pl.id);
+        });
+        modalPlaylistsGrid.appendChild(item);
+      });
+    }
+  }
+
+  // 11. Helper functions
+  function escapeHtml(str) {
+    if (!str) return '';
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  // Initialise
+  init();
+})();

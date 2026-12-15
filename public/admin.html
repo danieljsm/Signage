@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Signage Manager | Dashboard</title>
+  <!-- Modern Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <div class="dashboard-wrapper">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="logo-area">
+        <span class="logo-icon">📺</span>
+        <h1>Signage<span class="gradient-text">Manager</span></h1>
+      </div>
+      <div class="header-status">
+        <span class="connection-pill" id="dashboard-ws-status">
+          <span class="status-dot green"></span> Connected
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Grid Layout -->
+    <div class="dashboard-grid">
+      
+      <!-- Row 1: System Health Dashboard -->
+      <section class="system-status-section full-width">
+        <h2 class="section-title">System Status Report</h2>
+        <div class="metrics-grid">
+          <!-- Card 1: Connection Status -->
+          <div class="metric-card">
+            <div class="metric-icon purple">🔌</div>
+            <div class="metric-info">
+              <h3>Active Displays</h3>
+              <p class="metric-value" id="stat-active-displays">0 / 0</p>
+              <span class="metric-subtext">Connected displays online</span>
+            </div>
+          </div>
+          <!-- Card 2: Server Uptime -->
+          <div class="metric-card">
+            <div class="metric-icon blue">⏱️</div>
+            <div class="metric-info">
+              <h3>Server Uptime</h3>
+              <p class="metric-value" id="stat-uptime">00:00:00</p>
+              <span class="metric-subtext" id="stat-platform">Node.js server running</span>
+            </div>
+          </div>
+          <!-- Card 3: Memory Usage -->
+          <div class="metric-card">
+            <div class="metric-icon green">📊</div>
+            <div class="metric-info">
+              <h3>Server Memory</h3>
+              <div class="progress-bar-container">
+                <div class="progress-bar" id="stat-memory-bar" style="width: 0%"></div>
+              </div>
+              <p class="metric-value" id="stat-memory">0 MB / 0 MB</p>
+            </div>
+          </div>
+          <!-- Card 4: Database & Assets -->
+          <div class="metric-card">
+            <div class="metric-icon gold">📁</div>
+            <div class="metric-info">
+              <h3>Database & Assets</h3>
+              <p class="metric-value" id="stat-db-assets">0 assets</p>
+              <span class="metric-subtext" id="stat-db-size">0 KB storage</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Row 2 Column 1: Live Displays Control -->
+      <section class="displays-control-section">
+        <div class="section-header">
+          <h2 class="section-title">Connected Displays</h2>
+          <button class="btn btn-secondary btn-sm" id="btn-add-simulated-display">+ Add Display</button>
+        </div>
+        <div class="displays-list" id="displays-container">
+          <div class="loading-placeholder">
+            <div class="spinner-sm"></div> Loading displays...
+          </div>
+        </div>
+      </section>
+
+      <!-- Row 2 Column 2: Asset Library -->
+      <section class="asset-library-section">
+        <h2 class="section-title">Asset Library & Playlists</h2>
+        
+        <!-- Tabs -->
+        <div class="tabs-header">
+          <button class="tab-btn active" data-tab="images-tab">Images</button>
+          <button class="tab-btn" data-tab="urls-tab">External URLs</button>
+          <button class="tab-btn" data-tab="playlists-tab">Playlists</button>
+        </div>
+
+        <div class="tabs-content">
+          <!-- Images Tab -->
+          <div class="tab-pane active" id="images-tab">
+            <!-- Upload Area -->
+            <form id="upload-image-form" class="upload-area">
+              <input type="file" id="image-file-input" accept="image/*" class="file-input-hidden">
+              <label for="image-file-input" class="upload-label">
+                <span class="upload-icon">📤</span>
+                <span class="upload-text">Drag & drop or <span class="highlight">browse</span> to upload image</span>
+                <span class="upload-subtext">JPG, PNG, GIF, WebP (Max 10MB)</span>
+              </label>
+            </form>
+            
+            <!-- Upload Progress -->
+            <div id="upload-progress-container" class="upload-progress-container hidden">
+              <div class="progress-info">
+                <span id="upload-file-name">Uploading...</span>
+                <span id="upload-percent">0%</span>
+              </div>
+              <div class="progress-bar-container">
+                <div class="progress-bar" id="upload-progress-bar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- Images Grid -->
+            <div class="assets-grid" id="images-grid">
+              <!-- Dynamically populated image cards -->
+            </div>
+          </div>
+
+          <!-- URLs Tab -->
+          <div class="tab-pane" id="urls-tab">
+            <!-- Add URL Form -->
+            <form id="add-url-form" class="url-form">
+              <div class="form-row">
+                <input type="text" id="url-name" placeholder="Display Name (e.g., Weather Widget)" required>
+                <input type="url" id="url-value" placeholder="https://example.com/widget" required>
+                <button type="submit" class="btn btn-primary">Add Link</button>
+              </div>
+            </form>
+
+            <!-- URLs List -->
+            <div class="urls-list" id="urls-container">
+              <!-- Dynamically populated URL list items -->
+            </div>
+          </div>
+
+          <!-- Playlists Tab -->
+          <div class="tab-pane" id="playlists-tab">
+            <!-- Playlist Creator / Editor -->
+            <div class="playlist-creator-card">
+              <h3 class="creator-title" id="playlist-creator-heading">Create New Playlist</h3>
+              <form id="playlist-form" class="playlist-form">
+                <input type="hidden" id="playlist-edit-id">
+                <div class="form-row-stacked">
+                  <label for="playlist-name">Playlist Name</label>
+                  <input type="text" id="playlist-name" placeholder="e.g., Morning Promotions" required>
+                </div>
+                
+                <div class="playlist-items-builder">
+                  <h4>Playlist Items</h4>
+                  <div class="playlist-items-list" id="playlist-builder-items">
+                    <!-- Dynamically added builder rows -->
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-playlist-add-item">+ Add Asset Row</button>
+                </div>
+
+                <div class="form-actions-row">
+                  <button type="submit" class="btn btn-primary" id="btn-playlist-save">Save Playlist</button>
+                  <button type="button" class="btn btn-secondary hidden" id="btn-playlist-cancel-edit">Cancel Edit</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Playlists List -->
+            <div class="playlists-container-list" id="playlists-list-container">
+              <!-- Dynamically populated playlists -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- Modal for Assigning Content -->
+  <div class="modal-overlay hidden" id="assign-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-display-title">Assign Content</h3>
+        <button class="modal-close" id="modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Select an asset or playlist to push to <strong id="modal-display-name">Display</strong> instantly:</p>
+        
+        <div class="modal-tabs">
+          <button class="modal-tab-btn active" data-modal-tab="modal-images">Images</button>
+          <button class="modal-tab-btn" data-modal-tab="modal-urls">URLs</button>
+          <button class="modal-tab-btn" data-modal-tab="modal-playlists">Playlists</button>
+          <button class="modal-tab-btn danger" data-modal-tab="modal-clear">Clear/Idle</button>
+        </div>
+
+        <div class="modal-tab-content">
+          <!-- Modal Images Grid -->
+          <div class="modal-pane active" id="modal-images">
+            <div class="modal-assets-grid" id="modal-images-grid">
+              <!-- JS Populated -->
+            </div>
+          </div>
+          <!-- Modal URLs List -->
+          <div class="modal-pane" id="modal-urls">
+            <div class="modal-urls-list" id="modal-urls-grid">
+              <!-- JS Populated -->
+            </div>
+          </div>
+          <!-- Modal Playlists List -->
+          <div class="modal-pane" id="modal-playlists">
+            <div class="modal-urls-list" id="modal-playlists-grid">
+              <!-- JS Populated -->
+            </div>
+          </div>
+          <!-- Modal Clear Option -->
+          <div class="modal-pane" id="modal-clear">
+            <div class="clear-option-box">
+              <p>This will clear the display content and set it to a black screen status.</p>
+              <button class="btn btn-danger btn-lg w-full" id="btn-modal-assign-none">Set Display Idle</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="admin.js"></script>
+</body>
+</html>

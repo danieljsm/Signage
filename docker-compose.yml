@@ -1,0 +1,20 @@
+services:
+  signage-server:
+    build: .
+    image: signage-server:latest
+    container_name: signage-server
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/app/data
+      - TZ=Europe/Lisbon
+    volumes:
+      # Database (db.json) and uploaded media persist here on the host
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/system/status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
