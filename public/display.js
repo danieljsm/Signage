@@ -1,4 +1,5 @@
 (function() {
+  const containerElement = document.querySelector('.container');
   const imgElement = document.getElementById('display-image');
   const iframeElement = document.getElementById('display-iframe');
   const overlay = document.getElementById('status-overlay');
@@ -26,7 +27,8 @@
   // Configuration State
   let config = {
     imageMode: 'contain',
-    showDebug: false
+    showDebug: false,
+    rotation: 0
   };
 
   // 1. Get Display ID from URL query param
@@ -267,6 +269,13 @@
 
     // Apply Image scaling setting
     imgElement.style.objectFit = config.imageMode;
+
+    // Apply Screen rotation setting
+    containerElement.classList.remove('rotate-90', 'rotate-180', 'rotate-270');
+    const rot = parseInt(config.rotation, 10) || 0;
+    if (rot === 90 || rot === 180 || rot === 270) {
+      containerElement.classList.add(`rotate-${rot}`);
+    }
 
     // Apply Debug overlay toggle setting
     if (config.showDebug) {

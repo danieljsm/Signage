@@ -3,14 +3,16 @@ set -euo pipefail
 
 # Optional: Sets up a minimal local Kiosk display on Ubuntu Server
 # so the Dell OptiPlex 3020 can also drive a connected monitor.
-# Usage: sudo bash deploy/ubuntu/setup-kiosk.sh [display-id]
+# Usage: sudo bash deploy/ubuntu/setup-kiosk.sh [display-id] [rotation]
+#   rotation: normal (default), left (90° CCW), right (90° CW), inverted (180°)
 
 if [ "$EUID" -ne 0 ]; then
-  echo "Please run as root (e.g. sudo bash deploy/ubuntu/setup-kiosk.sh optiplex-main)"
+  echo "Please run as root (e.g. sudo bash deploy/ubuntu/setup-kiosk.sh optiplex-main right)"
   exit 1
 fi
 
 DISPLAY_ID="${1:-optiplex-main}"
+ROTATION="${2:-normal}"
 KIOSK_USER="kiosk"
 
 echo "=== 1. Installing minimal Xorg, Openbox, and Chromium ==="
@@ -39,6 +41,14 @@ cat >"$KIOSK_HOME/.config/openbox/autostart" <<EOF
 xset s off
 xset -dpms
 xset s noblank
+
+# Rotate display output if requested (normal, left, right, inverted)
+if [ "$ROTATION" != "normal" ]; then
+  CONNECTED_OUTPUT=\$(xrandr --query | awk '/ connected/{print \$1; exit}')
+  if [ -n "\$CONNECTED_OUTPUT" ]; then
+    xrandr --output "\$CONNECTED_OUTPUT" --rotate "$ROTATION"
+  fi
+fi
 
 # Hide mouse cursor when idle
 unclutter -idle 0.5 -root &

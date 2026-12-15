@@ -60,7 +60,8 @@ class DataStore {
       if (!d.config) {
         d.config = {
           imageMode: 'contain',
-          showDebug: false
+          showDebug: false,
+          rotation: 0
         };
         modified = true;
       }
@@ -107,7 +108,8 @@ class DataStore {
         lastSeen: now,
         config: {
           imageMode: 'contain',
-          showDebug: false
+          showDebug: false,
+          rotation: 0
         }
       };
       this.data.displays.push(display);

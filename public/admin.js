@@ -278,6 +278,7 @@
       // Initialize remote config defaults if missing
       const imageMode = d.config ? d.config.imageMode : 'contain';
       const showDebug = d.config ? d.config.showDebug : false;
+      const rotation = d.config && d.config.rotation ? parseInt(d.config.rotation, 10) : 0;
 
       card.innerHTML = `
         <div class="display-card-header">
@@ -308,6 +309,16 @@
             <select class="config-image-mode" data-id="${d.id}">
               <option value="contain" ${imageMode === 'contain' ? 'selected' : ''}>Contain</option>
               <option value="cover" ${imageMode === 'cover' ? 'selected' : ''}>Cover</option>
+            </select>
+          </div>
+
+          <div class="config-item">
+            <label>Rotate:</label>
+            <select class="config-rotation" data-id="${d.id}">
+              <option value="0" ${rotation === 0 ? 'selected' : ''}>0°</option>
+              <option value="90" ${rotation === 90 ? 'selected' : ''}>90°</option>
+              <option value="180" ${rotation === 180 ? 'selected' : ''}>180°</option>
+              <option value="270" ${rotation === 270 ? 'selected' : ''}>270°</option>
             </select>
           </div>
           
@@ -352,6 +363,10 @@
       // Remote Config Toggles Listener
       card.querySelector('.config-image-mode').addEventListener('change', (e) => {
         saveDisplayRemoteConfig(d.id, { imageMode: e.target.value });
+      });
+
+      card.querySelector('.config-rotation').addEventListener('change', (e) => {
+        saveDisplayRemoteConfig(d.id, { rotation: parseInt(e.target.value, 10) });
       });
 
       card.querySelector('.config-show-debug').addEventListener('change', (e) => {

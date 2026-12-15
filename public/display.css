@@ -20,6 +20,28 @@ html, body {
   height: 100%;
 }
 
+.container.rotate-90 {
+  position: absolute;
+  width: 100vh;
+  height: 100vw;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.container.rotate-180 {
+  transform: rotate(180deg);
+}
+
+.container.rotate-270 {
+  position: absolute;
+  width: 100vh;
+  height: 100vw;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(270deg);
+}
+
 .display-element {
   position: absolute;
   top: 0;
