@@ -34,8 +34,9 @@ if [ -n "${SUDO_USER:-}" ]; then
   usermod -aG docker "$SUDO_USER" || true
 fi
 
-echo "=== 2. Opening firewall port 3000 (if UFW is active) ==="
+echo "=== 2. Opening firewall ports 80 & 3000 (if UFW is active) ==="
 if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+  ufw allow 80/tcp comment "Digital Signage HTTP"
   ufw allow 3000/tcp comment "Digital Signage Server"
 fi
 
@@ -46,5 +47,5 @@ docker compose up -d --build
 
 echo ""
 echo "Done! Server is running:"
-echo "  Admin Dashboard: http://$(hostname -I | awk '{print $1}'):3000"
-echo "  Health check:    curl -s http://localhost:3000/api/system/status"
+echo "  Admin Dashboard: http://$(hostname -I | awk '{print $1}')"
+echo "  Health check:    curl -s http://localhost/api/system/status"
