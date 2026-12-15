@@ -86,12 +86,55 @@ function getPlaylistPayload(playlistId) {
   };
 }
 
+// Resolve a timeline for client WebSockets
+function getTimelinePayload(timelineId) {
+  const timeline = dataStore.getTimeline(timelineId);
+  if (!timeline) return { command: 'DISPLAY_CONTENT', type: 'none', value: '' };
+
+  const resolvedSlots = [];
+  timeline.slots.forEach(slot => {
+    const asset = dataStore.getAsset(slot.assetId);
+    if (asset) {
+      resolvedSlots.push({
+        type: asset.type,
+        value: asset.value,
+        name: asset.name,
+        start: slot.start,
+        end: slot.end
+      });
+    }
+  });
+
+  let fallback = null;
+  if (timeline.fallbackAssetId) {
+    const fbAsset = dataStore.getAsset(timeline.fallbackAssetId);
+    if (fbAsset) {
+      fallback = {
+        type: fbAsset.type,
+        value: fbAsset.value,
+        name: fbAsset.name
+      };
+    }
+  }
+
+  return {
+    command: 'DISPLAY_TIMELINE',
+    timelineId: timeline.id,
+    timelineName: timeline.name,
+    fallback,
+    slots: resolvedSlots
+  };
+}
+
 // Push content update command to specific display
 function pushContentToDisplay(id, type, value) {
   const ws = displayClients.get(id);
   if (ws && ws.readyState === WebSocket.OPEN) {
     if (type === 'playlist') {
       const payload = getPlaylistPayload(value);
+      ws.send(JSON.stringify(payload));
+    } else if (type === 'timeline') {
+      const payload = getTimelinePayload(value);
       ws.send(JSON.stringify(payload));
     } else {
       ws.send(JSON.stringify({
@@ -136,13 +179,13 @@ app.delete('/api/displays/:id', (req, res) => {
   }
 });
 
-// Assign content (asset or playlist) to a display
+// Assign content (asset, playlist, or timeline) to a display
 app.post('/api/displays/:id/assign', (req, res) => {
   const { id } = req.params;
-  const { type, value } = req.body; // type: 'image' | 'url' | 'playlist' | 'none', value: string (url, file path, or playlistId)
+  const { type, value } = req.body; // type: 'image' | 'url' | 'playlist' | 'timeline' | 'none'
 
-  if (!['image', 'url', 'playlist', 'none'].includes(type)) {
-    return res.status(400).json({ error: 'Invalid type. Must be image, url, playlist, or none.' });
+  if (!['image', 'url', 'playlist', 'timeline', 'none'].includes(type)) {
+    return res.status(400).json({ error: 'Invalid type. Must be image, url, playlist, timeline, or none.' });
   }
 
   const display = dataStore.upsertDisplay(id, {
@@ -294,6 +337,48 @@ app.delete('/api/playlists/:id', (req, res) => {
   }
 });
 
+// --- Timelines API ---
+app.get('/api/timelines', (req, res) => {
+  res.json(dataStore.getTimelines());
+});
+
+app.post('/api/timelines', (req, res) => {
+  const { id, name, fallbackAssetId, slots } = req.body;
+  if (!name || !slots || !Array.isArray(slots)) {
+    return res.status(400).json({ error: 'Timeline name and slots array are required.' });
+  }
+
+  const timeline = dataStore.saveTimeline({ id, name, fallbackAssetId, slots });
+
+  // Update active displays currently running this timeline
+  dataStore.getDisplays().forEach(d => {
+    if (d.currentContentType === 'timeline' && d.currentContentValue === timeline.id && d.status === 'online') {
+      pushContentToDisplay(d.id, 'timeline', timeline.id);
+    }
+  });
+
+  broadcastToAdmins({ event: 'display_updated' });
+  res.json(timeline);
+});
+
+app.delete('/api/timelines/:id', (req, res) => {
+  const id = req.params.id;
+  const success = dataStore.removeTimeline(id);
+
+  if (success) {
+    dataStore.getDisplays().forEach(d => {
+      if (d.currentContentType === 'none' && d.status === 'online') {
+        pushContentToDisplay(d.id, 'none', '');
+      }
+    });
+
+    broadcastToAdmins({ event: 'display_updated' });
+    res.json({ success: true });
+  } else {
+    res.status(404).json({ error: 'Timeline not found.' });
+  }
+});
+
 // --- System Telemetry ---
 app.get('/api/system/status', (req, res) => {
   let dbSize = 0;
@@ -370,10 +455,12 @@ wss.on('connection', (ws, request) => {
       config: display.config
     }));
 
-    // 2. Push current content (playlist or single asset)
+    // 2. Push current content (playlist, timeline, or single asset)
     if (display.currentContentType && display.currentContentType !== 'none') {
       if (display.currentContentType === 'playlist') {
         ws.send(JSON.stringify(getPlaylistPayload(display.currentContentValue)));
+      } else if (display.currentContentType === 'timeline') {
+        ws.send(JSON.stringify(getTimelinePayload(display.currentContentValue)));
       } else {
         ws.send(JSON.stringify({
           command: 'DISPLAY_CONTENT',

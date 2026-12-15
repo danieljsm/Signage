@@ -14,7 +14,8 @@ if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const defaultState = {
   displays: [],
   assets: [],
-  playlists: []
+  playlists: [],
+  timelines: []
 };
 
 class DataStore {
@@ -42,6 +43,11 @@ class DataStore {
 
     if (!this.data.playlists) {
       this.data.playlists = [];
+      modified = true;
+    }
+
+    if (!this.data.timelines) {
+      this.data.timelines = [];
       modified = true;
     }
 
@@ -183,9 +189,15 @@ class DataStore {
       }
     }
 
-    // 2. Cascade cleanup: remove this asset from all playlists
+    // 2. Cascade cleanup: remove this asset from all playlists and timelines
     this.data.playlists.forEach(playlist => {
       playlist.items = playlist.items.filter(item => item.assetId !== id);
+    });
+    this.data.timelines.forEach(timeline => {
+      timeline.slots = timeline.slots.filter(slot => slot.assetId !== id);
+      if (timeline.fallbackAssetId === id) {
+        timeline.fallbackAssetId = '';
+      }
     });
 
     // 3. Reset any displays currently displaying this asset directly
@@ -257,6 +269,65 @@ class DataStore {
         }
       });
       
+      this.save();
+      return true;
+    }
+    return false;
+  }
+
+  // --- Timelines ---
+  getTimelines() {
+    return this.data.timelines;
+  }
+
+  getTimeline(id) {
+    return this.data.timelines.find(t => t.id === id);
+  }
+
+  saveTimeline(timelineData) {
+    const id = timelineData.id;
+    let timeline = id ? this.getTimeline(id) : null;
+
+    if (!timeline) {
+      timeline = {
+        id: id || 'timeline-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        name: timelineData.name || 'Untitled Timeline',
+        fallbackAssetId: '',
+        slots: [],
+        createdAt: new Date().toISOString()
+      };
+      this.data.timelines.push(timeline);
+    }
+
+    if (timelineData.name !== undefined) timeline.name = timelineData.name;
+    if (timelineData.fallbackAssetId !== undefined) timeline.fallbackAssetId = timelineData.fallbackAssetId;
+    if (timelineData.slots !== undefined) {
+      timeline.slots = timelineData.slots
+        .filter(s => s.assetId && s.start && s.end)
+        .map(s => ({
+          assetId: s.assetId,
+          start: s.start,
+          end: s.end
+        }))
+        .sort((a, b) => new Date(a.start) - new Date(b.start));
+    }
+
+    this.save();
+    return timeline;
+  }
+
+  removeTimeline(id) {
+    const initialLength = this.data.timelines.length;
+    this.data.timelines = this.data.timelines.filter(t => t.id !== id);
+
+    if (this.data.timelines.length !== initialLength) {
+      this.data.displays.forEach(display => {
+        if (display.currentContentType === 'timeline' && display.currentContentValue === id) {
+          display.currentContentType = 'none';
+          display.currentContentValue = '';
+        }
+      });
+
       this.save();
       return true;
     }

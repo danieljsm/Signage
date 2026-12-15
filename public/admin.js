@@ -3,6 +3,7 @@
   let displays = [];
   let assets = [];
   let playlists = [];
+  let timelines = [];
   let selectedDisplayId = null;
   let adminSocket = null;
 
@@ -11,6 +12,7 @@
   const imagesGrid = document.getElementById('images-grid');
   const urlsContainer = document.getElementById('urls-container');
   const playlistsListContainer = document.getElementById('playlists-list-container');
+  const timelinesListContainer = document.getElementById('timelines-list-container');
   
   // Forms & Inputs
   const uploadForm = document.getElementById('upload-image-form');
@@ -27,6 +29,17 @@
   const btnPlaylistAddItem = document.getElementById('btn-playlist-add-item');
   const btnPlaylistCancelEdit = document.getElementById('btn-playlist-cancel-edit');
   const playlistCreatorHeading = document.getElementById('playlist-creator-heading');
+
+  // Timeline Form
+  const timelineForm = document.getElementById('timeline-form');
+  const timelineEditId = document.getElementById('timeline-edit-id');
+  const timelineNameInput = document.getElementById('timeline-name');
+  const timelineFallbackSelect = document.getElementById('timeline-fallback');
+  const timelineBuilderSlots = document.getElementById('timeline-builder-slots');
+  const timelineBuilderVisual = document.getElementById('timeline-builder-visual');
+  const btnTimelineAddSlot = document.getElementById('btn-timeline-add-slot');
+  const btnTimelineCancelEdit = document.getElementById('btn-timeline-cancel-edit');
+  const timelineCreatorHeading = document.getElementById('timeline-creator-heading');
   
   // Progress Bar
   const progressContainer = document.getElementById('upload-progress-container');
@@ -49,6 +62,7 @@
   const modalImagesGrid = document.getElementById('modal-images-grid');
   const modalUrlsGrid = document.getElementById('modal-urls-grid');
   const modalPlaylistsGrid = document.getElementById('modal-playlists-grid');
+  const modalTimelinesGrid = document.getElementById('modal-timelines-grid');
   const btnModalAssignNone = document.getElementById('btn-modal-assign-none');
   const modalCloseBtn = document.getElementById('modal-close-btn');
 
@@ -120,6 +134,11 @@
     playlistForm.addEventListener('submit', handleSavePlaylist);
     btnPlaylistCancelEdit.addEventListener('click', cancelPlaylistEdit);
 
+    // Timeline handlers
+    btnTimelineAddSlot.addEventListener('click', () => addTimelineBuilderRow());
+    timelineForm.addEventListener('submit', handleSaveTimeline);
+    btnTimelineCancelEdit.addEventListener('click', cancelTimelineEdit);
+
     // Modal close
     modalCloseBtn.addEventListener('click', closeAssignModal);
     assignModal.addEventListener('click', (e) => {
@@ -143,19 +162,24 @@
   // 2. Fetch Data
   async function fetchData() {
     try {
-      const [displaysRes, assetsRes, playlistsRes] = await Promise.all([
+      const [displaysRes, assetsRes, playlistsRes, timelinesRes] = await Promise.all([
         fetch('/api/displays'),
         fetch('/api/assets'),
-        fetch('/api/playlists')
+        fetch('/api/playlists'),
+        fetch('/api/timelines')
       ]);
       
       displays = await displaysRes.json();
       assets = await assetsRes.json();
       playlists = await playlistsRes.json();
+      timelines = await timelinesRes.json();
 
       renderDisplays();
       renderAssets();
       renderPlaylists();
+      renderTimelineFallbackOptions();
+      renderTimelines();
+      renderTimelineBuilderVisual();
     } catch (err) {
       console.error('Error fetching dashboard data:', err);
     }
@@ -271,6 +295,11 @@
         const pl = playlists.find(p => p.id === d.currentContentValue);
         contentLabel = 'Active Playlist';
         contentValue = pl ? pl.name : 'Unknown Playlist';
+      } else if (d.currentContentType === 'timeline') {
+        previewHtml = '<span class="content-preview-thumbnail">🗓️</span>';
+        const tl = timelines.find(t => t.id === d.currentContentValue);
+        contentLabel = 'Active Timeline';
+        contentValue = tl ? tl.name : 'Unknown Timeline';
       }
 
       const statusDetail = d.statusInfo ? `<div class="display-status-section">💬 ${d.statusInfo}</div>` : '';
@@ -669,6 +698,241 @@
     }
   }
 
+  // 8b. Timelines Rendering & Builder
+  function toLocalDateTimeInput(date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function formatShortDateTime(str) {
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return str;
+    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderTimelineFallbackOptions() {
+    const prev = timelineFallbackSelect.value;
+    let html = '<option value="">None (Black / Idle screen)</option>';
+    assets.forEach(a => {
+      const typeLabel = a.type === 'image' ? 'Image' : 'URL';
+      html += `<option value="${a.id}">[${typeLabel}] ${escapeHtml(a.name)}</option>`;
+    });
+    timelineFallbackSelect.innerHTML = html;
+    if (prev && assets.some(a => a.id === prev)) {
+      timelineFallbackSelect.value = prev;
+    }
+  }
+
+  function buildTimelineVisualHtml(slots) {
+    if (!slots || slots.length === 0) {
+      return '<span class="timeline-visual-empty">No time slots added yet.</span>';
+    }
+    const now = Date.now();
+    const sorted = [...slots].sort((a, b) => new Date(a.start) - new Date(b.start));
+    return sorted.map(slot => {
+      const asset = assets.find(a => a.id === slot.assetId);
+      const assetName = asset ? asset.name : 'Deleted Asset';
+      const startMs = new Date(slot.start).getTime();
+      const endMs = new Date(slot.end).getTime();
+      let cls = '';
+      if (!isNaN(startMs) && !isNaN(endMs)) {
+        if (now >= startMs && now < endMs) cls = 'active';
+        else if (now >= endMs) cls = 'past';
+      }
+      return `
+        <div class="timeline-block ${cls}" title="${escapeHtml(assetName)}">
+          <span class="timeline-block-title">${escapeHtml(assetName)}</span>
+          <span class="timeline-block-time">${formatShortDateTime(slot.start)} → ${formatShortDateTime(slot.end)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderTimelineBuilderVisual() {
+    if (!timelineBuilderVisual) return;
+    const rows = timelineBuilderSlots.querySelectorAll('.timeline-slot-row');
+    const slots = [];
+    rows.forEach(row => {
+      const assetId = row.querySelector('.timeline-slot-asset').value;
+      const start = row.querySelector('.timeline-slot-start').value;
+      const end = row.querySelector('.timeline-slot-end').value;
+      if (assetId && start && end) slots.push({ assetId, start, end });
+    });
+    timelineBuilderVisual.innerHTML = buildTimelineVisualHtml(slots);
+  }
+
+  function addTimelineBuilderRow(selectedAssetId = '', startVal = '', endVal = '') {
+    const row = document.createElement('div');
+    row.className = 'playlist-builder-row timeline-slot-row';
+
+    if (!startVal || !endVal) {
+      const start = new Date();
+      start.setMinutes(0, 0, 0);
+      const end = new Date(start.getTime() + 60 * 60 * 1000);
+      startVal = startVal || toLocalDateTimeInput(start);
+      endVal = endVal || toLocalDateTimeInput(end);
+    }
+
+    let optionsHtml = '<option value="" disabled selected>Select Asset</option>';
+    assets.forEach(a => {
+      const typeLabel = a.type === 'image' ? 'Image' : 'URL';
+      optionsHtml += `<option value="${a.id}" ${a.id === selectedAssetId ? 'selected' : ''}>[${typeLabel}] ${escapeHtml(a.name)}</option>`;
+    });
+
+    row.innerHTML = `
+      <select class="timeline-slot-asset" required>${optionsHtml}</select>
+      <input type="datetime-local" class="timeline-slot-start" value="${startVal}" required title="Start date & time">
+      <input type="datetime-local" class="timeline-slot-end" value="${endVal}" required title="End date & time">
+      <button type="button" class="btn-remove-row" title="Remove slot">&times;</button>
+    `;
+
+    row.querySelector('.timeline-slot-asset').addEventListener('change', renderTimelineBuilderVisual);
+    row.querySelector('.timeline-slot-start').addEventListener('change', renderTimelineBuilderVisual);
+    row.querySelector('.timeline-slot-end').addEventListener('change', renderTimelineBuilderVisual);
+    row.querySelector('.btn-remove-row').addEventListener('click', () => {
+      row.remove();
+      renderTimelineBuilderVisual();
+    });
+
+    timelineBuilderSlots.appendChild(row);
+    renderTimelineBuilderVisual();
+  }
+
+  async function handleSaveTimeline(e) {
+    e.preventDefault();
+    const name = timelineNameInput.value.trim();
+    const editId = timelineEditId.value;
+    const fallbackAssetId = timelineFallbackSelect.value;
+
+    if (!name) return;
+
+    const rows = timelineBuilderSlots.querySelectorAll('.timeline-slot-row');
+    const slots = [];
+    for (const row of rows) {
+      const assetId = row.querySelector('.timeline-slot-asset').value;
+      const start = row.querySelector('.timeline-slot-start').value;
+      const end = row.querySelector('.timeline-slot-end').value;
+      if (assetId && start && end) {
+        if (new Date(end) <= new Date(start)) {
+          alert('Each slot end time must be after its start time.');
+          return;
+        }
+        slots.push({ assetId, start, end });
+      }
+    }
+
+    if (slots.length === 0) {
+      alert('A timeline must have at least one valid time slot.');
+      return;
+    }
+
+    const payload = { name, fallbackAssetId, slots };
+    if (editId) payload.id = editId;
+
+    try {
+      const res = await fetch('/api/timelines', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        cancelTimelineEdit();
+        fetchData();
+      } else {
+        alert('Failed to save timeline.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function editTimeline(tl) {
+    timelineCreatorHeading.textContent = `Editing: ${tl.name}`;
+    timelineEditId.value = tl.id;
+    timelineNameInput.value = tl.name;
+    timelineFallbackSelect.value = tl.fallbackAssetId || '';
+    btnTimelineCancelEdit.classList.remove('hidden');
+
+    timelineBuilderSlots.innerHTML = '';
+    (tl.slots || []).forEach(slot => {
+      addTimelineBuilderRow(slot.assetId, slot.start, slot.end);
+    });
+    renderTimelineBuilderVisual();
+  }
+
+  function cancelTimelineEdit() {
+    timelineCreatorHeading.textContent = 'Create New Timeline';
+    timelineEditId.value = '';
+    timelineNameInput.value = '';
+    timelineFallbackSelect.value = '';
+    btnTimelineCancelEdit.classList.add('hidden');
+    timelineBuilderSlots.innerHTML = '';
+    renderTimelineBuilderVisual();
+  }
+
+  async function deleteTimeline(id) {
+    if (!confirm('Are you sure you want to delete this timeline? Displays currently using it will go blank.')) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/timelines/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchData();
+      } else {
+        alert('Failed to delete timeline.');
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function renderTimelines() {
+    if (timelines.length === 0) {
+      timelinesListContainer.innerHTML = '<div class="loading-placeholder">No timelines configured. Create one above!</div>';
+      return;
+    }
+
+    timelinesListContainer.innerHTML = '';
+    timelines.forEach(tl => {
+      const card = document.createElement('div');
+      card.className = 'playlist-item-card';
+
+      const fbAsset = tl.fallbackAssetId ? assets.find(a => a.id === tl.fallbackAssetId) : null;
+      const fbLabel = fbAsset ? `Fallback: ${escapeHtml(fbAsset.name)}` : 'Fallback: Idle';
+
+      card.innerHTML = `
+        <div class="playlist-item-header">
+          <div>
+            <span class="playlist-item-name">${escapeHtml(tl.name)}</span>
+            <div class="playlist-item-meta">${(tl.slots || []).length} scheduled slots · ${fbLabel}</div>
+          </div>
+        </div>
+        <div class="timeline-visual-bar">
+          ${buildTimelineVisualHtml(tl.slots)}
+        </div>
+        <div class="playlist-item-actions">
+          <button class="btn btn-primary btn-sm btn-timeline-push">Push</button>
+          <button class="btn btn-secondary btn-sm btn-timeline-edit">Edit</button>
+          <button class="btn btn-secondary btn-sm btn-delete-icon btn-timeline-delete">🗑️</button>
+        </div>
+      `;
+
+      card.querySelector('.btn-timeline-push').addEventListener('click', () => {
+        openAssignModalForAsset('timeline', tl.id);
+      });
+      card.querySelector('.btn-timeline-edit').addEventListener('click', () => {
+        editTimeline(tl);
+      });
+      card.querySelector('.btn-timeline-delete').addEventListener('click', () => {
+        deleteTimeline(tl.id);
+      });
+
+      timelinesListContainer.appendChild(card);
+    });
+  }
+
   // 9. Handlers for uploading and editing assets
   function handleImageUpload() {
     const file = fileInput.files[0];
@@ -882,6 +1146,28 @@
           assignContentToDisplay(selectedDisplayId, 'playlist', pl.id);
         });
         modalPlaylistsGrid.appendChild(item);
+      });
+    }
+
+    // Timelines in modal
+    if (timelines.length === 0) {
+      modalTimelinesGrid.innerHTML = '<p class="modal-desc">No timelines available</p>';
+    } else {
+      modalTimelinesGrid.innerHTML = '';
+      timelines.forEach(tl => {
+        const item = document.createElement('div');
+        item.className = 'modal-url-item';
+        item.innerHTML = `
+          <div>
+            <div class="modal-url-item-name">${escapeHtml(tl.name)}</div>
+            <div class="modal-url-item-val">${(tl.slots || []).length} scheduled slots</div>
+          </div>
+          <button class="btn btn-primary btn-sm">Select</button>
+        `;
+        item.addEventListener('click', () => {
+          assignContentToDisplay(selectedDisplayId, 'timeline', tl.id);
+        });
+        modalTimelinesGrid.appendChild(item);
       });
     }
   }

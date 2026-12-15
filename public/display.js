@@ -22,6 +22,11 @@
   let playlistIndex = -1;
   let playlistTimeout = null;
   let currentPlaylistName = '';
+  let timelineSlots = [];
+  let timelineFallback = null;
+  let timelineName = '';
+  let timelineInterval = null;
+  let activeTimelineKey = null;
   let activeContentInfo = 'None';
 
   // Configuration State
@@ -80,11 +85,18 @@
 
         if (message.command === 'DISPLAY_CONTENT') {
           stopPlaylist();
+          stopTimeline();
           handleDisplayContent(message.type, message.value);
         } 
         
         else if (message.command === 'DISPLAY_PLAYLIST') {
+          stopTimeline();
           handleDisplayPlaylist(message.playlistName, message.items);
+        }
+
+        else if (message.command === 'DISPLAY_TIMELINE') {
+          stopPlaylist();
+          handleDisplayTimeline(message.timelineName, message.fallback, message.slots);
         } 
         
         else if (message.command === 'UPDATE_CONFIG') {
@@ -260,6 +272,77 @@
     playlistItems = [];
     playlistIndex = -1;
     currentPlaylistName = '';
+  }
+
+  // 6b. Handle Timeline Scheduling (1 asset per date+time slot)
+  function handleDisplayTimeline(name, fallback, slots) {
+    stopTimeline();
+    timelineName = name || 'Timeline';
+    timelineFallback = fallback || null;
+    timelineSlots = (slots || []).slice().sort((a, b) => new Date(a.start) - new Date(b.start));
+    activeTimelineKey = null;
+
+    evaluateTimeline();
+    timelineInterval = setInterval(evaluateTimeline, 5000);
+  }
+
+  function evaluateTimeline() {
+    const now = Date.now();
+    // Pick the active slot (if overlapping, prefer the most recently started)
+    let matchedSlot = null;
+    for (const slot of timelineSlots) {
+      const startMs = new Date(slot.start).getTime();
+      const endMs = new Date(slot.end).getTime();
+      if (!isNaN(startMs) && !isNaN(endMs) && now >= startMs && now < endMs) {
+        matchedSlot = slot;
+      }
+    }
+
+    let nextKey = 'none';
+    let targetType = 'none';
+    let targetValue = '';
+    let statusMsg = `Timeline "${timelineName}" - Idle`;
+
+    if (matchedSlot) {
+      nextKey = `slot:${matchedSlot.start}:${matchedSlot.end}:${matchedSlot.value}`;
+      targetType = matchedSlot.type;
+      targetValue = matchedSlot.value;
+      const endLabel = new Date(matchedSlot.end).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      statusMsg = `Timeline "${timelineName}" - ${matchedSlot.name || 'Slot'} (until ${endLabel})`;
+    } else if (timelineFallback) {
+      nextKey = `fallback:${timelineFallback.value}`;
+      targetType = timelineFallback.type;
+      targetValue = timelineFallback.value;
+      statusMsg = `Timeline "${timelineName}" - Fallback (${timelineFallback.name})`;
+    } else {
+      const nextSlot = timelineSlots.find(s => new Date(s.start).getTime() > now);
+      if (nextSlot) {
+        const startLabel = new Date(nextSlot.start).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        statusMsg = `Timeline "${timelineName}" - Idle (next: ${startLabel})`;
+      }
+    }
+
+    if (nextKey !== activeTimelineKey) {
+      activeTimelineKey = nextKey;
+      handleDisplayContent(targetType, targetValue, true);
+      if (targetType === 'none') {
+        activeContentInfo = statusMsg;
+        updateDebugOverlayContent();
+      } else {
+        activeContentInfo = statusMsg;
+        updateDebugOverlayContent();
+      }
+      sendStatusReport(statusMsg);
+    }
+  }
+
+  function stopTimeline() {
+    clearInterval(timelineInterval);
+    timelineInterval = null;
+    timelineSlots = [];
+    timelineFallback = null;
+    timelineName = '';
+    activeTimelineKey = null;
   }
 
   // 7. Handle Remote Configuration
