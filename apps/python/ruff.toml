@@ -1,0 +1,11 @@
+# Lint configuration for the Python app.
+# target-version stays at 3.9: the app must also run on older Raspberry Pi OS
+# releases, so py3.11+ idioms (e.g. the datetime.UTC alias) are not adopted.
+target-version = "py39"
+
+[lint]
+# TRY004: validation helpers raise ValueError on purpose — callers and API
+# error messages depend on that type.
+# BLE001: desktop_app.py catches broad exceptions deliberately so a single
+# failing widget cannot take down the signage GUI.
+ignore = ["TRY004", "BLE001"]

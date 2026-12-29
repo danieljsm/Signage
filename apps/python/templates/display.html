@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101611">
+  <title>Signage Display</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='display.css') }}">
+</head>
+<body>
+  <main id="stage" class="stage">
+    <img id="slide" alt="" hidden>
+    <div id="standby" class="standby visible">
+      <div class="standby-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="standby-wordmark">FRAME<span>/</span>WORK</div>
+      <div class="standby-rule"></div>
+      <p>Ready when you are.</p>
+    </div>
+    <div id="clock" class="clock" aria-hidden="true"></div>
+  </main>
+  <script src="{{ url_for('static', filename='display.js') }}" defer></script>
+</body>
+</html>

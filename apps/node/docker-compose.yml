@@ -1,0 +1,24 @@
+services:
+  signage-server:
+    build: .
+    image: signage-server:latest
+    container_name: signage-server
+    restart: unless-stopped
+    ports:
+      - "80:3000"
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/app/data
+      - TZ=Europe/Lisbon
+    volumes:
+      # Database (db.json) and uploaded media persist here on the host.
+      # The container runs as the unprivileged 'node' user (uid 1000), so
+      # prepare the host directory once: sudo chown -R 1000:1000 ./data
+      - ./data:/app/data
+    healthcheck:
+      # Use Node itself: the alpine image has no guaranteed wget/curl.
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/system/status').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

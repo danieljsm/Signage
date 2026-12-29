@@ -1,0 +1,16 @@
+{
+  "name": "lightweight-signage-app",
+  "version": "1.0.0",
+  "description": "Lightweight digital signage server and client app",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "multer": "^2.0.0",
+    "ws": "^8.17.0"
+  }
+}

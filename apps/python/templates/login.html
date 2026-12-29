@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183b29">
+  <title>Sign in · FRAME/WORK</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='login.css') }}">
+</head>
+<body class="login-page">
+  <main class="login-shell">
+    <section class="login-art" aria-label="FRAME/WORK">
+      <a class="login-brand" href="/login">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>FRAME<span class="brand-slash">/</span>WORK</span>
+      </a>
+      <div class="art-composition" aria-hidden="true">
+        <div class="art-caption">STUDIO <span>01</span></div>
+        <div class="art-grid">
+          <div class="art-tile tile-green"><span>F</span></div>
+          <div class="art-tile tile-orange"><span></span></div>
+          <div class="art-tile tile-yellow"><span></span></div>
+          <div class="art-tile tile-cream"><span>W</span></div>
+        </div>
+        <div class="art-wordmark">A CLEAR<br>VIEW<span>.</span></div>
+      </div>
+      <div class="art-footer"><span>LOCAL DISPLAY SYSTEM</span><span>EST. 2026</span></div>
+    </section>
+
+    <section class="login-panel">
+      <div class="login-panel-top">
+        <span>DISPLAY CONTROL</span>
+        <span class="secure-label"><i></i> PRIVATE ACCESS</span>
+      </div>
+      <div class="login-content">
+        <div class="login-eyebrow"><span></span> WELCOME BACK</div>
+        <h1>Sign in<span>.</span></h1>
+        <p class="login-subtitle">Continue to your workspace.</p>
+        {% if error %}<div class="login-error" role="alert">{{ error }}</div>{% endif %}
+        <form class="login-form" method="post" action="/login">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="login-field" for="username">
+            <span>USERNAME</span>
+            <input id="username" name="username" type="text" autocomplete="username" placeholder="Your username" required autofocus>
+          </label>
+          <label class="login-field" for="password">
+            <span>PASSWORD</span>
+            <span class="password-control">
+              <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+              <button id="password-toggle" class="password-toggle" type="button" aria-label="Show password">Show</button>
+            </span>
+          </label>
+          <button class="sign-in-button" type="submit"><span>Sign in to dashboard</span><span aria-hidden="true">↗</span></button>
+        </form>
+      </div>
+      <footer class="login-footer"><span>FRAME/WORK</span><span>LOCAL SIGNAGE CONTROL</span></footer>
+    </section>
+  </main>
+  <script src="{{ url_for('static', filename='login.js') }}" defer></script>
+</body>
+</html>

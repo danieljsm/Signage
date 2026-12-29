@@ -1,0 +1,17 @@
+[Unit]
+Description=Framework digital signage web server
+After=network.target
+
+[Service]
+Type=simple
+User=signage
+Group=signage
+WorkingDirectory=/opt/signage
+EnvironmentFile=/etc/signage/signage.env
+ExecStart=/opt/signage/venv/bin/waitress-serve --host=0.0.0.0 --port=8080 --threads=8 app:app
+Restart=on-failure
+RestartSec=3
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

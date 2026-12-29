@@ -1,0 +1,21 @@
+# Python (apps/python)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.portable-git/
+instance/
+.ruff_cache/
+.env
+
+# Node (apps/node)
+node_modules/
+npm-debug.log
+db.json
+db.json.corrupt-*
+db.json.tmp-*
+uploads/
+data/
+
+# OS / editor
+.DS_Store
